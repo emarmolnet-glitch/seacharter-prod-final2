@@ -474,3 +474,123 @@ test('9. Detección de Envase y Métodos: evaluarAlertaProactivaMadre y getCoreP
     delete globalThis.window.State;
   }
 });
+
+test('10. Chat Normal vs Escáner/Subida: No auto-vincula documento fantasma en chat normal tras cálculo de Big Bags', async () => {
+  const { buildMadreMessagePayload, getCoreProUIContext } = await import('../src/components/GlobalMadreDrawer.jsx');
+  const { evaluarAlertaProactivaMadre } = await import('../src/utils/madreProactiveBridge.js');
+
+  // Simulación de expediente en DOM con texto residual GENCON neumático en #recapInput
+  const mockElements = {
+    'quick-ref': { value: 'RDM/2026-9912', textContent: 'RDM/2026-9912' },
+    'recapInput': { value: 'RECAP / CONTRACT ADDENDUM (GENCON 94) - Cemento a granel sistema neumático 3.600 / 4.500 MT/día' },
+    'port-pol': { value: 'Valencia' },
+    'port-pod': { value: 'Orán' },
+    'cargo-qty': { value: '7500' }
+  };
+
+  const oldDoc = globalThis.document;
+  globalThis.document = {
+    ...baseDocument,
+    body: {
+      ...baseDocument.body,
+      querySelectorAll: () => []
+    },
+    getElementById(id) {
+      return mockElements[id] || null;
+    },
+    querySelector(sel) {
+      if (sel === '#quick-ref') return mockElements['quick-ref'];
+      if (sel === '#recapInput') return mockElements['recapInput'];
+      if (sel.includes('pills_metodo_carga')) {
+        return { textContent: 'Big Bags - Grúa Portuaria' };
+      }
+      return null;
+    },
+    querySelectorAll() {
+      return [];
+    }
+  };
+
+  globalThis.window = globalThis.window || {};
+  globalThis.window.State = {
+    pol: 'Valencia',
+    pod: 'Orán',
+    cargo: 7500,
+    cargoQty: 7500,
+    categoria_carga: 'Carga Unitizada / Envasada',
+    producto_especifico: 'Big Bags (Cemento Especial)',
+    packaging: 'Big Bags',
+    metodo_carga_pol: 'Big Bags - Grúa Portuaria',
+    metodo_descarga_pod: 'Big Bags - Grúa Portuaria',
+    reference: 'RDM/2026-9912'
+  };
+
+  try {
+    // 1. Envío de mensaje normal de chat (sin pulsar "Escanear" y sin subir archivo)
+    const normalChatMessage = 'Hola MADRE, ¿qué margen y flete recomiendas para este cargamento de Big Bags?';
+    const resultNormal = buildMadreMessagePayload({
+      textToProcess: normalChatMessage,
+      currentLang: 'es',
+      messages: [],
+      isExplicitScan: false,
+      explicitAttachedDoc: null
+    });
+
+    // A. NO se activa Documento vinculado
+    assert.equal(resultNormal.effectiveAudit, null, 'En chat normal NO se debe vincular ningún documento');
+    assert.equal(resultNormal.hasCriticalAudit, false, 'En chat normal hasCriticalAudit debe ser false');
+
+    // B. El payload enviado a madre-chat NO lleva scanMode: "audit_critical" ni auditPayload
+    assert.equal(resultNormal.payload.scanMode, undefined, 'El payload de chat normal NO debe llevar scanMode="audit_critical"');
+    assert.equal(resultNormal.payload.auditPayload, undefined, 'El payload de chat normal NO debe llevar auditPayload fantasma');
+
+    // C. Sí lleva contexto_ui fresco con es_carga_envasada: true y metodo_carga_pol actualizado
+    assert.ok(resultNormal.payload.contexto_ui, 'Debe incluir contexto_ui');
+    assert.equal(resultNormal.payload.contexto_ui.es_carga_envasada, true, 'contexto_ui debe detectar es_carga_envasada: true');
+    assert.equal(resultNormal.payload.contexto_ui.metodo_carga_pol, 'Big Bags - Grúa Portuaria', 'contexto_ui debe reflejar el método en caliente del DOM/State');
+    assert.equal(resultNormal.payload.contexto_ui.producto_especifico, 'Big Bags (Cemento Especial)');
+
+    // 2. Comprobación de que el escaneo explícito SÍ activa la vinculación
+    const resultScan = buildMadreMessagePayload({
+      textToProcess: 'Escanear y auditar pantalla Core PRO',
+      currentLang: 'es',
+      messages: [],
+      isExplicitScan: true,
+      explicitAttachedDoc: null
+    });
+    assert.ok(resultScan.effectiveAudit, 'Al escanear explícitamente sí debe capturar auditoría');
+    assert.equal(resultScan.payload.scanMode, 'audit_critical', 'Al escanear explícitamente sí debe viajar como audit_critical');
+    assert.ok(resultScan.payload.auditPayload, 'Al escanear explícitamente sí debe llevar auditPayload');
+
+    // 3. Comprobación de que adjuntar un PDF/documento explícito en MADRE SÍ activa la vinculación
+    const explicitDoc = {
+      documentName: 'BigBags_Fixture_Recap.pdf',
+      documentType: 'PDF',
+      rawDocumentText: 'Big Bags Recap 7500 MT Valencia to Oran',
+      isExplicitUserUpload: true,
+      attachedInMadreSession: true
+    };
+    const resultUpload = buildMadreMessagePayload({
+      textToProcess: 'Audita las cláusulas de este PDF que acabo de adjuntar',
+      currentLang: 'es',
+      messages: [],
+      isExplicitScan: false,
+      explicitAttachedDoc: explicitDoc
+    });
+    assert.equal(resultUpload.effectiveAudit?.documentName, 'BigBags_Fixture_Recap.pdf');
+    assert.equal(resultUpload.payload.scanMode, 'audit_critical');
+    assert.equal(resultUpload.payload.auditPayload?.documentName, 'BigBags_Fixture_Recap.pdf');
+
+    // 4. Comprobación de limpieza al calcular con cerebro.ia
+    let limpiezaLlamada = false;
+    globalThis.window.limpiarAuditoriaMadre = () => {
+      limpiezaLlamada = true;
+    };
+    evaluarAlertaProactivaMadre({ action: 'calculate', payload: {} }, globalThis.window.State);
+    assert.equal(limpiezaLlamada, true, 'evaluarAlertaProactivaMadre debe invocar limpiarAuditoriaMadre al recibir cálculo');
+  } finally {
+    globalThis.document = oldDoc;
+    delete globalThis.window.State;
+    delete globalThis.window.limpiarAuditoriaMadre;
+  }
+});

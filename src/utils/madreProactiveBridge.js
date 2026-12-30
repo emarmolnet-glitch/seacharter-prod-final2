@@ -81,6 +81,18 @@ export function desbloquearAudioProactivoMadre() {
  */
 export function evaluarAlertaProactivaMadre(resultadoCalculo = null, estadoPantalla = null) {
   try {
+    // TAREA GOBERNANZA: Limpiar auditoría/documento vinculado residual al calcular nuevo viaje con cerebro.ia
+    if (typeof window !== 'undefined') {
+      if (typeof window.limpiarAuditoriaMadre === 'function') {
+        try { window.limpiarAuditoriaMadre(); } catch (_) {}
+      }
+      if (typeof window.dispatchEvent === 'function') {
+        try {
+          window.dispatchEvent(new CustomEvent('seacharter:cerebro-calculated', { detail: resultadoCalculo }));
+        } catch (_) {}
+      }
+    }
+
     const state = estadoPantalla || (typeof window !== 'undefined' ? window.State : null) || {};
 
     const getVal = (id) => {

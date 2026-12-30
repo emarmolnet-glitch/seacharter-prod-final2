@@ -2030,6 +2030,210 @@ if (typeof window !== 'undefined') {
   window.playNeuralMotherVoice = playNeuralMotherVoice;
 }
 
+/**
+ * Construye el payload estandarizado para la API madre-chat.
+ * Garantiza la separación estricta:
+ * - En chat normal (sin escaneo explícito ni archivo adjunto de sesión): NUNCA activa scanMode: "audit_critical"
+ *   ni adjunta auditPayload fantasma. Envía siempre contexto_ui fresco leído en caliente.
+ * - En escaneo explícito (botón Escanear o comando de escaneo): extrae el contexto dinámico.
+ * - En documento adjunto en la sesión actual de MADRE: vincula el documento adjunto explícito.
+ */
+function buildMadreMessagePayload(options = {}) {
+  const {
+    textToProcess = '',
+    currentLang = 'es',
+    messages = [],
+    isExplicitScan = false,
+    explicitAttachedDoc = null,
+    scanFocusQuestion = null,
+    scanData = null,
+    ultimoAvisoProactivo = null,
+    isGreeting = null,
+    projectRef = null
+  } = options;
+
+  const checkGreeting = typeof isSimpleGreetingOrCourtesy === 'function'
+    ? isSimpleGreetingOrCourtesy
+    : (txt) => Boolean(txt && /^(?:hola|buenas|buenos\s+dias|hi|hello|gracias|ok)\b/i.test(String(txt).trim()));
+  const greetingFlag = isGreeting !== null ? isGreeting : checkGreeting(textToProcess);
+  const isScanCommand = SCAN_COMMAND_REGEX.test(textToProcess);
+
+  const isExplicit = Boolean(
+    isExplicitScan ||
+    isScanCommand ||
+    scanFocusQuestion !== null ||
+    textToProcess === "Escanear y auditar pantalla Core PRO"
+  );
+
+  const hasExplicitAttached = Boolean(
+    explicitAttachedDoc && (explicitAttachedDoc.isExplicitUserUpload || explicitAttachedDoc.attachedInMadreSession)
+  );
+
+  let effectiveAudit = null;
+  if (isExplicit) {
+    let extractedAudit = null;
+    try {
+      if (typeof extractDynamicAuditContext === 'function') {
+        extractedAudit = extractDynamicAuditContext();
+      }
+    } catch (_) {}
+    if (extractedAudit && typeof hasActiveDocumentOrAudit === 'function' && hasActiveDocumentOrAudit(extractedAudit)) {
+      effectiveAudit = extractedAudit;
+    }
+  } else if (hasExplicitAttached) {
+    effectiveAudit = explicitAttachedDoc;
+  } else {
+    effectiveAudit = null;
+  }
+
+  const hasCriticalAudit = Boolean(effectiveAudit && !greetingFlag);
+
+  const urlParams = typeof window !== 'undefined' && window.location ? new URLSearchParams(window.location.search) : { get: () => null };
+  const safeProjectRef = projectRef || (urlParams.get && urlParams.get('ref')) || (typeof window !== 'undefined' && window.location?.hash?.match(/ref=([^&]+)/)?.[1]) || (typeof document !== 'undefined' && document.getElementById('quick-ref')?.value?.trim()) || (typeof window !== 'undefined' && (window.State?.reference || window.activeProjectRef)) || "RDM/2026-TBN";
+
+  let cleanHistory = (messages || [])
+    .filter(m => m.text && !m.isError && !m.isProactive && !m.text.includes("Indica error provocado"))
+    .map(m => ({
+      role: m.sender === 'user' ? 'user' : 'model',
+      content: m.text
+    }));
+
+  while (cleanHistory.length > 0 && cleanHistory[0].role !== 'user') {
+    cleanHistory.shift();
+  }
+
+  const moduloActualDetectado = typeof capturarDomModuloActivo === 'function'
+    ? (capturarDomModuloActivo()?.modulo_actual || "calculadora")
+    : "calculadora";
+
+  const payload = {
+    suite: "SeaCharter Core PRO",
+    current_module: "core_pro",
+    modulo_actual: moduloActualDetectado,
+    mensajeUsuario: textToProcess,
+    message: textToProcess,
+    prompt: textToProcess,
+    uiLanguage: currentLang,
+    lang: currentLang,
+    userLanguage: currentLang,
+    history: cleanHistory,
+    ...(ultimoAvisoProactivo || (typeof window !== 'undefined' && window.__ultimoAvisoProactivoMadre) ? {
+      ultimoAvisoProactivo: ultimoAvisoProactivo || window.__ultimoAvisoProactivoMadre
+    } : {}),
+    modo: "manual",
+    tipo: "texto",
+    tipo_interaccion: "manual",
+    tipo_entrada: "teclado",
+    origen: "teclado",
+    interaccion_manual: true,
+    chat_activo: true,
+    active_chat: true,
+    input_source: "chat",
+    input_type: "text",
+    canal: "chat",
+    bypass_wake_word: true,
+    wake_word: false,
+    wakeWord: false,
+    require_wake_word: false,
+    is_text: true,
+    from_input: true,
+    isGreeting: greetingFlag,
+    context: {
+      origin: "SeaCharter Core PRO",
+      suite: "SeaCharter Core PRO",
+      modulo_actual: moduloActualDetectado,
+      projectRef: safeProjectRef,
+      userName: "Esteban",
+      modo: "manual",
+      tipo_interaccion: "manual",
+      interaccion_manual: true,
+      chat_activo: true,
+      input_source: "chat",
+      input_type: "text",
+      bypass_wake_word: true,
+      wake_word: false,
+      modo_standby: false
+    },
+    contexto_ui: getCoreProUIContext()
+  };
+
+  payload.contexto_ui = {
+    ...(payload.contexto_ui || {}),
+    uiLanguage: currentLang,
+    lang: currentLang,
+    modo: "manual",
+    interaccion_manual: true,
+    tipo_interaccion: "manual",
+    bypass_wake_word: true,
+    wake_word: false,
+    isGreeting: greetingFlag
+  };
+
+  if (hasCriticalAudit && effectiveAudit) {
+    payload.scanMode = "audit_critical";
+    const auditCopy = typeof safeCloneForJson === 'function' ? safeCloneForJson(effectiveAudit) : { ...effectiveAudit };
+    if (auditCopy.activeScreenContext && typeof auditCopy.activeScreenContext === 'object') {
+      delete auditCopy.activeScreenContext.sensitivityAnalysis;
+      delete auditCopy.activeScreenContext.rawDocumentText;
+      delete auditCopy.activeScreenContext.madreUltimaAuditoria;
+      delete auditCopy.activeScreenContext.reporte_estrategico;
+      delete auditCopy.activeScreenContext.reporteEstrategico;
+      delete auditCopy.activeScreenContext.fullAuditData;
+    }
+    payload.auditPayload = auditCopy;
+    const focusQuestion = scanFocusQuestion !== null
+      ? scanFocusQuestion
+      : (isScanCommand ? "" : textToProcess);
+    payload.userFocusQuestion = focusQuestion;
+    payload.userLanguage = effectiveAudit.userLanguage || (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang'))) || "es";
+    if (!auditCopy.activeScreenContext || Object.keys(auditCopy.activeScreenContext).length === 0) {
+      payload.contexto_ui = {};
+    }
+  }
+
+  const contextoUI = payload.contexto_ui || {};
+  payload.pol = contextoUI.pol || '';
+  payload.pod = contextoUI.pod || '';
+  payload.port_pol = contextoUI.pol || '';
+  payload.port_pod = contextoUI.pod || '';
+  payload.cargoQty = contextoUI.cargoQty || 0;
+  payload.tonnage = contextoUI.cargoQty || 0;
+  payload.cargo_qty = contextoUI.cargoQty || 0;
+  payload.loadRate = contextoUI.loadRate || 0;
+  payload.loading_rate = contextoUI.loadRate || 0;
+  payload.ratePOL = contextoUI.loadRate || 0;
+  payload.ritmo_carga = contextoUI.loadRate || 0;
+  payload.dischargeRate = contextoUI.dischargeRate || 0;
+  payload.discharge_rate = contextoUI.dischargeRate || 0;
+  payload.ratePOD = contextoUI.dischargeRate || 0;
+  payload.ritmo_descarga = contextoUI.dischargeRate || 0;
+  payload.commodity = contextoUI.commodity || '';
+  payload.cargoType = contextoUI.commodity || '';
+  payload.viaje = {
+    pol: contextoUI.pol || '',
+    pod: contextoUI.pod || '',
+    tonnage: contextoUI.cargoQty || 0,
+    cargoQty: contextoUI.cargoQty || 0,
+    loadingRate: contextoUI.loadRate || 0,
+    loadRate: contextoUI.loadRate || 0,
+    ritmo_carga: contextoUI.loadRate || 0,
+    dischargeRate: contextoUI.dischargeRate || 0,
+    ritmo_descarga: contextoUI.dischargeRate || 0,
+    ratePOL: contextoUI.loadRate || 0,
+    ratePOD: contextoUI.dischargeRate || 0,
+    commodity: contextoUI.commodity || ''
+  };
+  if (payload.context) {
+    payload.context.pol = contextoUI.pol || '';
+    payload.context.pod = contextoUI.pod || '';
+    payload.context.cargoQty = contextoUI.cargoQty || 0;
+    payload.context.loadRate = contextoUI.loadRate || 0;
+    payload.context.dischargeRate = contextoUI.dischargeRate || 0;
+  }
+
+  return { payload, effectiveAudit, hasCriticalAudit };
+}
+
 export function GlobalMadreDrawer({
   isOpen = false,
   onClose,
@@ -2132,6 +2336,23 @@ export function GlobalMadreDrawer({
   const activeAuditContextRef = useRef(null);
   activeAuditContextRef.current = typeof activeAuditContext !== 'undefined' ? activeAuditContext : null;
   const scanFocusQuestionRef = useRef(null);
+  const explicitAttachedDocumentRef = useRef(null);
+  const [explicitAttachedDocument, setExplicitAttachedDocument] = useState(null);
+  explicitAttachedDocumentRef.current = explicitAttachedDocument;
+  const currentRefTracker = useRef(null);
+  const fileInputRef = useRef(null);
+
+  const limpiarAuditoriaResidual = () => {
+    setActiveAuditContext(null);
+    setExplicitAttachedDocument(null);
+    activeAuditContextRef.current = null;
+    explicitAttachedDocumentRef.current = null;
+    if (typeof window !== 'undefined') {
+      window.__madreSessionAttachedDoc = null;
+      window.__madreActiveAuditContext = null;
+    }
+  };
+
   const isMuted = controlledIsMuted !== undefined ? controlledIsMuted : internalIsMuted;
   voiceStateRef.current = { muted: isMuted, open: isMadreOpen };
   if (typeof window !== 'undefined') {
@@ -2376,8 +2597,84 @@ export function GlobalMadreDrawer({
   };
   const toggleMute = handleMuteToggle;
 
+  // Limpieza reactiva al cambiar de expediente o escenario
+  useEffect(() => {
+    const handleCalculationOrRefChange = () => {
+      limpiarAuditoriaResidual();
+    };
+
+    if (typeof window !== 'undefined') {
+      window.limpiarAuditoriaMadre = limpiarAuditoriaResidual;
+      window.addEventListener('voyageCalculated', handleCalculationOrRefChange);
+      window.addEventListener('core-pro:optimal-applied', handleCalculationOrRefChange);
+      window.addEventListener('seacharter:dossier-loaded', handleCalculationOrRefChange);
+      window.addEventListener('seacharter:reference-changed', handleCalculationOrRefChange);
+      window.addEventListener('seacharter:cerebro-calculated', handleCalculationOrRefChange);
+      window.addEventListener('calculator:assistant-complete-form-applied', handleCalculationOrRefChange);
+      window.addEventListener('calculator:assistant-autofilled', handleCalculationOrRefChange);
+    }
+
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('voyageCalculated', handleCalculationOrRefChange);
+        window.removeEventListener('core-pro:optimal-applied', handleCalculationOrRefChange);
+        window.removeEventListener('seacharter:dossier-loaded', handleCalculationOrRefChange);
+        window.removeEventListener('seacharter:reference-changed', handleCalculationOrRefChange);
+        window.removeEventListener('seacharter:cerebro-calculated', handleCalculationOrRefChange);
+        window.removeEventListener('calculator:assistant-complete-form-applied', handleCalculationOrRefChange);
+        window.removeEventListener('calculator:assistant-autofilled', handleCalculationOrRefChange);
+      }
+    };
+  }, []);
+
+  const handleMadreFileAttached = async (e) => {
+    const file = e.target?.files?.[0];
+    if (!file) return;
+    try {
+      let fileText = '';
+      if (file.type?.startsWith('text/') || file.name?.endsWith('.txt') || file.name?.endsWith('.csv')) {
+        fileText = await file.text();
+      } else {
+        fileText = `[Archivo adjunto en MADRE: ${file.name} (${file.type || 'documento'}), tamaño: ${(file.size / 1024).toFixed(1)} KB]`;
+      }
+      const attachedDoc = {
+        documentName: file.name,
+        documentType: file.type?.includes('pdf') ? 'PDF' : (file.type?.startsWith('image/') ? 'IMAGEN' : 'DOCUMENTO ADJUNTO'),
+        rawDocumentText: fileText,
+        isExplicitUserUpload: true,
+        attachedInMadreSession: true,
+        attachedAt: Date.now(),
+        fileSize: file.size,
+        fileType: file.type,
+        fullAuditData: {
+          modulo_activo: 'madre_upload',
+          bloques: [{ titulo: 'Documento Adjunto en MADRE', resumen: file.name }]
+        }
+      };
+      setExplicitAttachedDocument(attachedDoc);
+      setActiveAuditContext(attachedDoc);
+      if (typeof window !== 'undefined') {
+        window.__madreSessionAttachedDoc = attachedDoc;
+      }
+    } catch (err) {
+      console.warn('[MADRE Upload] Error al adjuntar archivo:', err);
+    }
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer?.files?.[0];
+    if (file) {
+      handleMadreFileAttached({ target: { files: [file] } });
+    }
+  };
+
   const handleReset = () => {
-    setActiveAuditContext(null);
+    limpiarAuditoriaResidual();
     scanFocusQuestionRef.current = null;
     if (typeof onReset === 'function') {
       onReset();
@@ -2463,6 +2760,17 @@ export function GlobalMadreDrawer({
     setInputValue('');
     setIsLoading(true);
 
+    // Limpieza de expediente al cambiar de referencia
+    const currentProjectRef = (typeof document !== 'undefined' && document.getElementById('quick-ref')?.value?.trim()) ||
+      (typeof window !== 'undefined' && (window.State?.reference || window.activeProjectRef)) ||
+      null;
+    if (currentRefTracker.current && currentProjectRef && currentRefTracker.current !== currentProjectRef) {
+      if (!explicitAttachedDocumentRef.current) {
+        limpiarAuditoriaResidual();
+      }
+    }
+    currentRefTracker.current = currentProjectRef;
+
     const isScanCommand = SCAN_COMMAND_REGEX.test(queryText);
     const checkGreeting = (typeof isSimpleGreetingOrCourtesy === 'function')
       ? isSimpleGreetingOrCourtesy
@@ -2475,29 +2783,51 @@ export function GlobalMadreDrawer({
       scanFocusQuestionRef.current = null;
     }
 
-    let extractedAudit = null;
-    try {
-      if (typeof extractDynamicAuditContext === 'function') {
-        extractedAudit = extractDynamicAuditContext();
-      }
-    } catch (_) {}
-
-    // NO VINCULAR EXPEDIENTES VACÍOS AL ARRANCAR:
-    // El chip y estado de documento vinculado SOLO se activa cuando el usuario pulsa explícitamente Escanear
-    // o haya cargado/analizado un documento con contenido real (nunca en saludos ni estados iniciales vacíos).
-    const hasNewAudit = Boolean(
-      !isGreeting &&
-      extractedAudit &&
-      typeof hasActiveDocumentOrAudit === 'function' &&
-      hasActiveDocumentOrAudit(extractedAudit)
+    // GOBERNANZA SEACHARTER: MODO DUAL ESTRICTO
+    // El modo audit_critical y la vinculación de documentos SOLO se activan cuando:
+    // a) El usuario ha pulsado explícitamente el botón "Escanear" (o comando de escaneo directo)
+    // b) El usuario ha adjuntado/subido explícitamente un archivo en el panel de MADRE en la sesión actual
+    // NUNCA auto-vincular expedientes cacheados, textarea #recapInput o State en un envío normal de chat.
+    const isExplicitScan = Boolean(
+      isScanCommand ||
+      focusQuestionFromScan !== null ||
+      queryText === "Escanear y auditar pantalla Core PRO"
     );
-    let effectiveAudit = typeof activeAuditContextRef !== 'undefined' ? activeAuditContextRef?.current : null;
-    if (hasNewAudit && extractedAudit) {
-      effectiveAudit = extractedAudit;
-      setActiveAuditContext(extractedAudit);
+    const explicitAttachedDoc = explicitAttachedDocumentRef.current || (typeof window !== 'undefined' ? window.__madreSessionAttachedDoc : null);
+    const hasExplicitAttachedDoc = Boolean(explicitAttachedDoc && (explicitAttachedDoc.isExplicitUserUpload || explicitAttachedDoc.attachedInMadreSession));
+
+    let effectiveAudit = null;
+
+    if (isExplicitScan) {
+      let extractedAudit = null;
+      try {
+        if (typeof extractDynamicAuditContext === 'function') {
+          extractedAudit = extractDynamicAuditContext();
+        }
+      } catch (_) {}
+
+      // El chip y estado de documento vinculado SOLO se activa cuando el usuario pulsa explícitamente Escanear
+      // o haya cargado/analizado un documento con contenido real (nunca en saludos ni estados iniciales vacíos).
+      const hasNewAudit = Boolean(
+        !isGreeting &&
+        extractedAudit &&
+        typeof hasActiveDocumentOrAudit === 'function' &&
+        hasActiveDocumentOrAudit(extractedAudit)
+      );
+      if (hasNewAudit && extractedAudit) {
+        effectiveAudit = extractedAudit;
+        setActiveAuditContext(extractedAudit);
+      }
+    } else if (hasExplicitAttachedDoc) {
+      effectiveAudit = explicitAttachedDoc;
+      setActiveAuditContext(explicitAttachedDoc);
+    } else {
+      effectiveAudit = null;
     }
+
     // SALUDOS SIMPLES SIEMPRE AL CHAT ESTÁNDAR:
-    // Si el mensaje es un saludo o cortesía breve, se envía SIEMPRE como chat normal (sin scanMode: "audit_critical")
+    // Si el mensaje es un saludo o cortesía breve, o un chat normal sin escaneo ni archivo adjunto,
+    // se envía SIEMPRE como chat normal (sin scanMode: "audit_critical" y sin auditPayload)
     const hasCriticalAudit = Boolean(effectiveAudit && !isGreeting);
 
     let scanData = null;
@@ -2965,6 +3295,8 @@ export function GlobalMadreDrawer({
       <aside
         ref={nodeRef}
         id="global-madre-drawer"
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
         className={`global-madre-drawer fixed bottom-4 right-4 z-[9999] w-[min(620px,calc(100vw-120px))] bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col text-gray-800 overflow-hidden rtl:left-4 rtl:right-auto ${isExpanded ? 'is-expanded sm:w-[min(760px,56vw)]' : ''} ${currentLang === 'en' ? 'notranslate' : ''}`}
         style={{
           bottom: '44px',
@@ -3055,7 +3387,7 @@ export function GlobalMadreDrawer({
             </div>
             <button
               type="button"
-              onClick={() => setActiveAuditContext(null)}
+              onClick={limpiarAuditoriaResidual}
               className="text-teal-700 hover:text-teal-950 font-bold ml-2 px-1 hover:bg-teal-100 rounded cursor-pointer shrink-0"
               title="Desvincular documento de la sesión"
             >
@@ -3093,6 +3425,25 @@ export function GlobalMadreDrawer({
 
         {/* FOOTER */}
         <div id="madre-composer-footer" className="bg-white border-t border-gray-100 p-3 flex gap-2 items-center shrink-0">
+          <input
+            type="file"
+            ref={fileInputRef}
+            id="madre-file-input"
+            className="hidden"
+            accept=".pdf,.docx,.doc,.xlsx,.xls,.txt,.csv,.png,.jpg,.jpeg,.webp"
+            onChange={handleMadreFileAttached}
+          />
+          <button
+            type="button"
+            id="btn-madre-attach"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isLoading}
+            className="flex items-center justify-center w-9 h-9 sm:w-9 sm:h-9 rounded-lg text-sm bg-gray-50 hover:bg-gray-100 text-gray-700 border border-gray-200 transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
+            title="Adjuntar documento o PDF"
+            aria-label="Adjuntar documento o PDF"
+          >
+            📎
+          </button>
           <button
             type="button"
             id="btn-madre-mic"
@@ -3169,7 +3520,8 @@ export {
   isSimpleGreetingOrCourtesy,
   MarkdownMessage,
   CopyReportButton,
-  CopyCounterproposalEmailButton
+  CopyCounterproposalEmailButton,
+  buildMadreMessagePayload
 };
 
 export default GlobalMadreDrawer;

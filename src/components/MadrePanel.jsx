@@ -23,7 +23,8 @@ import GlobalMadreDrawer, {
   extractDynamicAuditContext,
   hasActiveDocumentOrAudit,
   MarkdownMessage,
-  CopyReportButton
+  CopyReportButton,
+  buildMadreMessagePayload
 } from './GlobalMadreDrawer.jsx';
 
 export {
@@ -51,6 +52,7 @@ export {
   hasActiveDocumentOrAudit,
   MarkdownMessage,
   CopyReportButton,
+  buildMadreMessagePayload,
   GlobalMadreDrawer
 };
 
