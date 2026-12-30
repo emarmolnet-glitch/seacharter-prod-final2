@@ -917,6 +917,244 @@ export function getFixturePdaStatus(fixtureId, leg, userId) {
   return 'PENDING';
 }
 
+export const BROKER_FIXTURE_LAST_OPENED_STORAGE_KEY = 'seacharter_broker_fixture_last_opened';
+
+export function loadBrokerFixtureLastOpened() {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(BROKER_FIXTURE_LAST_OPENED_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return typeof parsed === 'object' && parsed !== null ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+export function saveBrokerFixtureLastOpened(map) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(BROKER_FIXTURE_LAST_OPENED_STORAGE_KEY, JSON.stringify(map));
+  } catch (_) {}
+}
+
+export function computeFixtureUnreadStatus(f = {}, lastOpenedMap = {}, radarEventsMap = {}, brokerUserId = '') {
+  if (!f || !f.id) return { isUnread: false, timestamp: 0, badgeLabel: '' };
+
+  const fixKey = String(f.id);
+  const lastOpened = Number(lastOpenedMap[fixKey] || lastOpenedMap[f.id] || 0);
+
+  let isUnread = false;
+  let latestUpdateTs = 0;
+  let unreadLabel = '';
+
+  // 1. Comprobar evento recibido en tiempo real desde el radar de MADRE
+  const radarData = radarEventsMap[fixKey] || radarEventsMap[f.id] || (
+    f.reference && radarEventsMap[f.reference]
+  ) || (
+    f.quick_ref && radarEventsMap[f.quick_ref]
+  ) || (
+    f.contract_reference && radarEventsMap[f.contract_reference]
+  ) || (
+    f.charterer_cargo_id && radarEventsMap[String(f.charterer_cargo_id)]
+  );
+
+  if (radarData && radarData.timestamp > lastOpened) {
+    isUnread = true;
+    latestUpdateTs = radarData.timestamp;
+    const tipo = String(radarData.tipo || radarData.event?.tipo || '').toLowerCase();
+    if (tipo.includes('comparativa')) {
+      unreadLabel = 'Nueva comparativa';
+    } else if (tipo.includes('pda')) {
+      const cost = radarData.payload?.financialBreakdown?.total_usd ??
+                   radarData.payload?.financial_breakdown?.total_usd ??
+                   radarData.payload?.costTotal ??
+                   radarData.payload?.totalCost ??
+                   radarData.payload?.costo;
+      unreadLabel = cost ? `Nueva PDA · $${Number(cost).toLocaleString()}` : 'Nueva PDA';
+    } else if (tipo.includes('oferta')) {
+      const rate = radarData.payload?.rateUsd ??
+                   radarData.payload?.freight_rate ??
+                   radarData.payload?.fleteUnitario ??
+                   radarData.payload?.rate ??
+                   radarData.payload?.flete;
+      unreadLabel = rate ? `Nueva oferta · $${Number(rate).toFixed(2)}/MT` : 'Nueva oferta';
+    } else {
+      unreadLabel = 'Novedad radar';
+    }
+  }
+
+  // 2. Comprobar PDA recibida más reciente que lastOpened
+  let latestPdaTs = 0;
+  let latestPdaAmount = 0;
+
+  try {
+    const pdaBundle = getPdasForFixture(f.id, brokerUserId);
+    const pdasList = Array.isArray(pdaBundle?.pdas) ? pdaBundle.pdas : [];
+    for (const p of pdasList) {
+      if (p.status === 'RECEIVED' || p.submitted_at || p.created_at || p.received_at) {
+        const ts = new Date(p.submitted_at || p.created_at || p.received_at || 0).getTime();
+        if (ts > latestPdaTs) {
+          latestPdaTs = ts;
+          latestPdaAmount = Number(p.amount || p.total_amount_usd || p.amount_usd || p.total_cost || 0);
+        }
+      }
+    }
+  } catch (_) {}
+
+  if (f.pda_submitted_at || f.pda_created_at || f.pda_received_at) {
+    const ts = new Date(f.pda_submitted_at || f.pda_created_at || f.pda_received_at).getTime();
+    if (ts > latestPdaTs) {
+      latestPdaTs = ts;
+      latestPdaAmount = Number(f.pda_amount_usd || f.pda_total || latestPdaAmount);
+    }
+  }
+
+  if (latestPdaTs > lastOpened && latestPdaTs >= latestUpdateTs) {
+    isUnread = true;
+    latestUpdateTs = latestPdaTs;
+    unreadLabel = latestPdaAmount > 0 ? `Nueva PDA · $${Number(latestPdaAmount).toLocaleString()}` : 'Nueva PDA';
+  }
+
+  // 3. Comprobar cotización de armador (owner_quoted_at) más reciente que lastOpened
+  let latestOwnerQuoteTs = 0;
+  const quoteAtStr = f.owner_quoted_at || f.quoted_at || f.owner_quote?.quotedAt || f.ownerQuote?.quotedAt;
+  if (quoteAtStr) {
+    latestOwnerQuoteTs = new Date(quoteAtStr).getTime();
+  }
+
+  if (latestOwnerQuoteTs > lastOpened && latestOwnerQuoteTs >= latestUpdateTs) {
+    isUnread = true;
+    latestUpdateTs = latestOwnerQuoteTs;
+    const rate = f.owner_quoted_rate_usd || f.owner_quoted_rate || f.owner_quoted_freight || f.freight_rate_usd;
+    unreadLabel = rate ? `Nueva oferta · $${Number(rate).toFixed(2)}/MT` : 'Nueva oferta';
+  }
+
+  return {
+    isUnread,
+    timestamp: latestUpdateTs,
+    badgeLabel: unreadLabel || 'Nueva novedad'
+  };
+}
+
+export function computeRecommendedNextAction(f = {}, polPdaStatus = '', podPdaStatus = '', workflow = null) {
+  const isClosed = f.status === 'FIXED' || workflow?.workflow_stage === 'CP_FINAL_ISSUED';
+  if (isClosed) {
+    return {
+      label: 'CP Emitida · Operación Fijada',
+      icon: 'fa-circle-check',
+      style: 'bg-emerald-100 text-emerald-800 border-emerald-300'
+    };
+  }
+
+  if (f.status === 'FAILED') {
+    return {
+      label: 'Operación Fallida · Archivar',
+      icon: 'fa-ban',
+      style: 'bg-slate-100 text-slate-600 border-slate-200'
+    };
+  }
+
+  // 1. Cargador aceptó la oferta -> formalizar recap / CP
+  const isAcceptedByCharterer =
+    f.blind_status === 'accepted_by_charterer' ||
+    f.blind_status === 'charterer_accepted' ||
+    f.client_response_status === 'ACCEPTED_ON_SUBS' ||
+    f.status === 'ON_SUBS';
+  if (isAcceptedByCharterer) {
+    return {
+      label: 'Formalizar Recap / CP',
+      icon: 'fa-file-signature',
+      style: 'bg-emerald-500 text-white border-emerald-600 animate-pulse font-black'
+    };
+  }
+
+  // 2. Contraoferta del cliente
+  const isClientCounter = f.client_response_status === 'COUNTER_OFFER' || f.status === 'COUNTER';
+  if (isClientCounter) {
+    return {
+      label: 'Negociar contraoferta con Armador',
+      icon: 'fa-scale-balanced',
+      style: 'bg-amber-100 text-amber-900 border-amber-300'
+    };
+  }
+
+  // 3. Cliente declinó
+  if (f.client_response_status === 'DECLINED') {
+    return {
+      label: 'Buscar buque alternativo',
+      icon: 'fa-ship',
+      style: 'bg-rose-50 text-rose-800 border-rose-200'
+    };
+  }
+
+  // 4. PDA Recibida (POL o POD) pendiente de enviar al Armador
+  if (polPdaStatus === 'RECEIVED' || podPdaStatus === 'RECEIVED') {
+    return {
+      label: 'Enviar PDA al Armador',
+      icon: 'fa-file-invoice-dollar',
+      style: 'bg-sky-100 text-sky-900 border-sky-300'
+    };
+  }
+
+  // 5. Armador ha cotizado pero la oferta ciega aún no se ha enviado al cliente
+  const hasOwnerQuoted = f.blind_status === 'owner_quoted' || Boolean(
+    f.ownerQuote ||
+    f.owner_quote ||
+    f.owner_confirmation_status === 'OWNER_QUOTED' ||
+    f.status === 'QUOTED_TO_BROKER' ||
+    f.owner_quoted_rate_usd ||
+    f.owner_quoted_freight ||
+    f.owner_quoted_at
+  );
+  const isSentBlind =
+    f.blind_status === 'sent_blind' ||
+    f.blind_status === 'sent_to_charterer' ||
+    Boolean(f.client_offer_sent_at);
+
+  if (hasOwnerQuoted && !isSentBlind) {
+    return {
+      label: 'Enviar oferta ciega al cliente',
+      icon: 'fa-envelope',
+      style: 'bg-indigo-100 text-indigo-900 border-indigo-300'
+    };
+  }
+
+  // 6. Oferta ciega enviada, esperando respuesta del cliente
+  if (isSentBlind) {
+    return {
+      label: 'Esperando respuesta del cliente',
+      icon: 'fa-clock',
+      style: 'bg-amber-50 text-amber-800 border-amber-200'
+    };
+  }
+
+  // 7. Falta mandato (sin mandato verificado la carga no es firme)
+  if (f.verification_status === 'UNVERIFIED' || f.has_mandate === false) {
+    return {
+      label: 'Solicitar mandato',
+      icon: 'fa-shield-halved',
+      style: 'bg-orange-100 text-orange-900 border-orange-300'
+    };
+  }
+
+  // 8. Esperando cotización del armador
+  if (f.blind_status === 'awaiting_owner_quote' || !hasOwnerQuoted) {
+    return {
+      label: 'Esperando armador',
+      icon: 'fa-hourglass-half',
+      style: 'bg-amber-50 text-amber-800 border-amber-200'
+    };
+  }
+
+  // 9. Por defecto
+  return {
+    label: 'Gestionar negociación',
+    icon: 'fa-arrow-right',
+    style: 'bg-slate-100 text-slate-700 border-slate-300'
+  };
+}
+
 export function saveFixturePda(fixtureId, pdaData, userId) {
   const all = loadAllFixturePdas(userId);
   const fixKey = String(fixtureId);
@@ -1894,6 +2132,16 @@ export default function BrokerDeskWorkspace() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [actionNotice, setActionNotice] = useState(null);
 
+  // Sincronizar window.brokerUserId de inmediato para que el radar de MADRE lo recoja
+  useEffect(() => {
+    if (typeof window !== 'undefined' && brokerUserId) {
+      window.brokerUserId = brokerUserId;
+      if (typeof window.ejecutarCicloRadarMadre === 'function') {
+        window.ejecutarCicloRadarMadre().catch(() => {});
+      }
+    }
+  }, [brokerUserId]);
+
   // State: KPIs & Fixtures
   const [kpis, setKpis] = useState({
     activeCount: 0,
@@ -2159,6 +2407,101 @@ export default function BrokerDeskWorkspace() {
   const [drawerNotes, setDrawerNotes] = useState('');
   const [isSavingDrawerNotes, setIsSavingDrawerNotes] = useState(false);
 
+  // Novedades no leídas en fixtures y radar en tiempo real
+  const [lastOpenedByFixture, setLastOpenedByFixture] = useState(() => loadBrokerFixtureLastOpened());
+  const [radarUnreadEvents, setRadarUnreadEvents] = useState({});
+  const [onlyUnreadFilter, setOnlyUnreadFilter] = useState(false);
+
+  const markFixtureAsRead = useCallback((fixtureId) => {
+    if (!fixtureId) return;
+    const fixKey = String(fixtureId);
+    const now = Date.now();
+    setLastOpenedByFixture((prev) => {
+      const next = { ...prev, [fixKey]: now };
+      saveBrokerFixtureLastOpened(next);
+      return next;
+    });
+    setRadarUnreadEvents((prev) => {
+      if (!prev[fixKey]) return prev;
+      const next = { ...prev };
+      delete next[fixKey];
+      return next;
+    });
+  }, []);
+
+  const handleOpenFixtureDrawer = useCallback((fixtureId, notes = '') => {
+    setDrawerFixtureId(fixtureId);
+    setDrawerNotes(notes || '');
+    markFixtureAsRead(fixtureId);
+  }, [markFixtureAsRead]);
+
+  // Escuchar eventos en tiempo real desde el radar de MADRE
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const onRadarEvents = (e) => {
+      try {
+        const events = e.detail?.events;
+        if (!Array.isArray(events) || events.length === 0) return;
+
+        setRadarUnreadEvents((prev) => {
+          const next = { ...prev };
+          let changed = false;
+
+          for (const ev of events) {
+            if (!ev) continue;
+            const evFixId = ev.fixtureId || ev.fixture_id || ev.payload?.fixtureId || ev.payload?.fixture_id || ev.payload?.broker_fixture_id;
+            const evRef = ev.expedienteRef || ev.expediente_ref || ev.payload?.expedienteRef || ev.payload?.expediente_ref || ev.payload?.reference;
+            const evCargoId = ev.cargoId || ev.cargo_id || ev.payload?.cargoId || ev.payload?.cargo_id;
+
+            const matched = fixtures.find((f) => {
+              if (evFixId && String(f.id) === String(evFixId)) return true;
+              if (evRef && (f.reference === evRef || f.quick_ref === evRef || f.contract_reference === evRef)) return true;
+              if (evCargoId && (String(f.charterer_cargo_id) === String(evCargoId) || String(f.cargo_inquiry_id) === String(evCargoId))) return true;
+              return false;
+            });
+
+            const targetKey = matched ? String(matched.id) : (evFixId ? String(evFixId) : (evRef ? String(evRef) : null));
+            if (targetKey) {
+              next[targetKey] = {
+                event: ev,
+                tipo: ev.tipo || ev.type || '',
+                payload: ev.payload || {},
+                timestamp: Date.now()
+              };
+              changed = true;
+            }
+          }
+
+          return changed ? next : prev;
+        });
+      } catch (_) {}
+    };
+
+    window.addEventListener('madre:radar-events', onRadarEvents);
+    return () => window.removeEventListener('madre:radar-events', onRadarEvents);
+  }, [fixtures]);
+
+  const unreadByFixture = useMemo(() => {
+    const map = {};
+    for (const f of fixtures) {
+      if (!f || !f.id) continue;
+      map[String(f.id)] = computeFixtureUnreadStatus(f, lastOpenedByFixture, radarUnreadEvents, brokerUserId);
+    }
+    return map;
+  }, [fixtures, lastOpenedByFixture, radarUnreadEvents, brokerUserId]);
+
+  const unreadFixturesCount = useMemo(() => {
+    let count = 0;
+    for (const f of fixtures) {
+      if (isFixtureArchived(f)) continue;
+      if (unreadByFixture[String(f.id)]?.isUnread) {
+        count++;
+      }
+    }
+    return count;
+  }, [fixtures, isFixtureArchived, unreadByFixture]);
+
   // Salto directo a la oferta en Pipeline Fixtures con foco visual temporal y apertura del Drawer
   const handleJumpToOffers = useCallback((targetOffers) => {
     if (!targetOffers || targetOffers.length === 0) return;
@@ -2168,6 +2511,7 @@ export default function BrokerDeskWorkspace() {
     setHighlightedFixtureId(targetFixture.id);
     setDrawerFixtureId(targetFixture.id);
     setDrawerNotes(targetFixture.notes || '');
+    markFixtureAsRead(targetFixture.id);
     setFixtureStatusFilter('ALL');
     setWorkspaceTab('pipeline');
 
@@ -2189,10 +2533,11 @@ export default function BrokerDeskWorkspace() {
     return fixtures.find((f) => String(f.id) === String(drawerFixtureId)) || null;
   }, [drawerFixtureId, fixtures]);
 
-  // Sincronizar notas cuando cambia el fixture en el Drawer
+  // Sincronizar notas y marcar como leído cuando cambia el fixture en el Drawer
   useEffect(() => {
     if (drawerFixture) {
       setDrawerNotes(drawerFixture.notes || '');
+      markFixtureAsRead(drawerFixture.id);
 
       // Solo actualiza el badge EXPEDIENTE del header cuando el usuario abra explícitamente una operación concreta con referencia en BD
       const rawRef =
@@ -3497,10 +3842,14 @@ export default function BrokerDeskWorkspace() {
   // Fetch Fixtures & KPIs
   const loadFixturesData = useCallback(async (userIdOverride) => {
     setIsLoadingFixtures(true);
+    const effectiveUserId = userIdOverride || brokerUserId;
+    if (typeof window !== 'undefined' && effectiveUserId) {
+      window.brokerUserId = effectiveUserId;
+    }
     try {
       let loadedFixtures = [];
       try {
-        const localRes = await fetch(`/api/broker-fixtures?brokerUserId=${encodeURIComponent(userIdOverride || brokerUserId)}`, {
+        const localRes = await fetch(`/api/broker-fixtures?brokerUserId=${encodeURIComponent(effectiveUserId)}`, {
           headers: { Accept: 'application/json', 'x-role': 'BROKER' }
         });
         if (localRes.ok) {
@@ -4176,7 +4525,7 @@ export default function BrokerDeskWorkspace() {
     showNotice(`${candidatesToArchive.length} expedientes archivados correctamente`);
   }, [fixtures, isFixtureArchived, archivedFixtureIds, brokerUserId, drawerFixtureId]);
 
-  // Filtered Fixtures (con ofertas aceptadas por cargador destacadas arriba del todo)
+  // Filtered Fixtures (con novedades no leídas y ofertas aceptadas por cargador arriba del todo)
   const filteredFixtures = useMemo(() => {
     let list = fixtures;
     if (fixtureStatusFilter === 'ARCHIVED') {
@@ -4194,13 +4543,26 @@ export default function BrokerDeskWorkspace() {
       }
     }
 
+    // Filtro rápido: "Solo con novedades"
+    if (onlyUnreadFilter) {
+      list = list.filter((f) => unreadByFixture[String(f.id)]?.isUnread);
+    }
+
     return [...list].sort((a, b) => {
+      // 1. Novedades sin leer suben arriba del todo
+      const aUnread = unreadByFixture[String(a.id)]?.isUnread ? 1 : 0;
+      const bUnread = unreadByFixture[String(b.id)]?.isUnread ? 1 : 0;
+      if (aUnread !== bUnread) return bUnread - aUnread;
+
+      // 2. Ofertas aceptadas por cargador
       const aAccepted = a.blind_status === 'accepted_by_charterer' ? 1 : 0;
       const bAccepted = b.blind_status === 'accepted_by_charterer' ? 1 : 0;
       if (aAccepted !== bAccepted) return bAccepted - aAccepted;
+
+      // 3. Orden cronológico descendente
       return (new Date(b.created_at || b.updated_at || 0).getTime()) - (new Date(a.created_at || a.updated_at || 0).getTime());
     });
-  }, [fixtures, fixtureStatusFilter, isFixtureArchived]);
+  }, [fixtures, fixtureStatusFilter, isFixtureArchived, onlyUnreadFilter, unreadByFixture]);
 
   // Bug 1 Fix: When clicking an open cargo, do NOT send cargoProduct / cargoType in `search`
   const handleSelectCargo = useCallback((cargo, forceSelect = false) => {
@@ -10668,6 +11030,15 @@ export default function BrokerDeskWorkspace() {
             >
               <i className="fa-solid fa-timeline text-[10px]"></i>
               <span>Pipeline Fixtures</span>
+              {unreadFixturesCount > 0 && (
+                <span
+                  className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-black bg-amber-400 text-slate-950 shadow-2xs animate-pulse font-mono"
+                  title={`${unreadFixturesCount} operaciones con novedades sin leer`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-600 animate-ping"></span>
+                  <span>● {unreadFixturesCount} {unreadFixturesCount === 1 ? 'nueva' : 'nuevas'}</span>
+                </span>
+              )}
               <span
                 className={`px-1.5 py-0.2 rounded-full text-[9px] font-mono font-bold ${
                   workspaceTab === 'pipeline'
@@ -13714,37 +14085,62 @@ export default function BrokerDeskWorkspace() {
                 </div>
               </div>
 
-              {/* Filtros Rápidos de Estado */}
-              <div className="p-2 border-b border-slate-200 bg-white shrink-0 overflow-x-auto flex items-center gap-1">
-                {FIXTURE_STATUSES.map((st) => {
-                  const isSelected = fixtureStatusFilter === st.id;
-                  const countForStatus = st.id === 'ALL'
-                    ? fixtures.filter((fx) => !isFixtureArchived(fx)).length
-                    : st.id === 'ARCHIVED'
-                    ? fixtures.filter((fx) => isFixtureArchived(fx)).length
-                    : fixtures.filter((fx) => !isFixtureArchived(fx) && fx.status === st.id).length;
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => setFixtureStatusFilter(st.id)}
-                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold whitespace-nowrap transition cursor-pointer border flex items-center gap-1.5 ${
-                        isSelected
-                          ? 'bg-indigo-700 text-white border-indigo-700 shadow-2xs'
-                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      <span>{st.label}</span>
-                      <span
-                        className={`px-1 py-0.2 rounded-full text-[9px] font-mono ${
-                          isSelected ? 'bg-indigo-900 text-indigo-100' : 'bg-slate-200 text-slate-600'
+              {/* Filtros Rápidos de Estado & Filtro Solo con novedades */}
+              <div className="p-2 border-b border-slate-200 bg-white shrink-0 overflow-x-auto flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1 overflow-x-auto">
+                  {FIXTURE_STATUSES.map((st) => {
+                    const isSelected = fixtureStatusFilter === st.id;
+                    const countForStatus = st.id === 'ALL'
+                      ? fixtures.filter((fx) => !isFixtureArchived(fx)).length
+                      : st.id === 'ARCHIVED'
+                      ? fixtures.filter((fx) => isFixtureArchived(fx)).length
+                      : fixtures.filter((fx) => !isFixtureArchived(fx) && fx.status === st.id).length;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setFixtureStatusFilter(st.id)}
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold whitespace-nowrap transition cursor-pointer border flex items-center gap-1.5 ${
+                          isSelected
+                            ? 'bg-indigo-700 text-white border-indigo-700 shadow-2xs'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                         }`}
                       >
-                        {countForStatus}
-                      </span>
-                    </button>
-                  );
-                })}
+                        <span>{st.label}</span>
+                        <span
+                          className={`px-1 py-0.2 rounded-full text-[9px] font-mono ${
+                            isSelected ? 'bg-indigo-900 text-indigo-100' : 'bg-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {countForStatus}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Toggle / Píldora Solo con novedades */}
+                <button
+                  type="button"
+                  data-action="toggle-only-unread"
+                  onClick={() => setOnlyUnreadFilter((prev) => !prev)}
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-black whitespace-nowrap transition cursor-pointer border flex items-center gap-1.5 shrink-0 ${
+                    onlyUnreadFilter
+                      ? 'bg-amber-400 text-slate-950 border-amber-500 shadow-xs ring-2 ring-amber-300'
+                      : unreadFixturesCount > 0
+                      ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                  title="Filtrar únicamente operaciones con novedades sin leer (PDAs, cotizaciones o eventos de radar)"
+                >
+                  <span className={`w-2 h-2 rounded-full ${onlyUnreadFilter ? 'bg-rose-600' : 'bg-amber-500'} ${unreadFixturesCount > 0 ? 'animate-ping' : ''}`}></span>
+                  <span>Solo con novedades</span>
+                  {unreadFixturesCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full text-[9px] font-mono font-black bg-amber-200 text-amber-950">
+                      {unreadFixturesCount}
+                    </span>
+                  )}
+                </button>
               </div>
 
               {/* Aviso en barra superior de Pipeline sobre PDAs pendientes */}
@@ -13820,6 +14216,8 @@ export default function BrokerDeskWorkspace() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {filteredFixtures.map((f) => {
+                        const unreadInfo = unreadByFixture[String(f.id)];
+                        const isUnread = Boolean(unreadInfo?.isUnread);
                         const isClosedOrFailed = f.status === 'FIXED' || f.status === 'FAILED';
                         const expiring = !isClosedOrFailed && isExpiringSoon(f.offer_expires_at);
                         const expired = !isClosedOrFailed && isExpired(f.offer_expires_at);
@@ -13878,6 +14276,10 @@ export default function BrokerDeskWorkspace() {
                         const isOwnerConfirmed = isFixtureOwnerConfirmed(f);
 
                         const currentWorkflow = pipelineWorkflowsMap[f.id];
+                        const polPdaStatus = getFixturePdaStatus(f.id, 'ORIGIN', brokerUserId);
+                        const podPdaStatus = getFixturePdaStatus(f.id, 'DESTINATION', brokerUserId);
+                        const nextAction = computeRecommendedNextAction(f, polPdaStatus, podPdaStatus, currentWorkflow);
+
                         const resolvedVessel = resolveFixtureVesselName(f, currentWorkflow);
                         const isTbn = resolvedVessel === 'TBN';
                         const vesselDisplay = isTbn ? `M/V ${linkedVesselDisplay}` : `M/V ${resolvedVessel}`;
@@ -13887,7 +14289,6 @@ export default function BrokerDeskWorkspace() {
                         const qty = Number(f.quantity_mt || f.cargo_qty_mt || 0);
                         const rate = Number(f.freight_rate_usd || f.owner_quoted_rate || f.owner_quoted_rate_usd || f.owner_quoted_freight || 0);
                         const pct = Number(f.commission_pct) > 0 ? Number(f.commission_pct) : 1.25;
-                        // const computedGrossCommission = Number(f.gross_commission_usd || f.commission_usd || f.estimated_comm_usd || 0) || (qty > 0 && rate > 0 ? +(qty * rate * (pct / 100)).toFixed(2) : 0);
                         const computedGrossCommission = (qty > 0 && rate > 0)
                           ? +(qty * rate * (pct / 100)).toFixed(2)
                           : Number(f.gross_commission_usd || f.commission_usd || f.estimated_comm_usd || 0);
@@ -13902,12 +14303,14 @@ export default function BrokerDeskWorkspace() {
                           <tr
                             key={f.id}
                             data-fixture-id={f.id}
+                            data-is-unread={isUnread ? 'true' : 'false'}
                             onClick={() => {
-                              setDrawerFixtureId(f.id);
-                              setDrawerNotes(f.notes || '');
+                              handleOpenFixtureDrawer(f.id, f.notes);
                             }}
                             className={`transition cursor-pointer hover:bg-slate-50/80 ${
-                              highlightedFixtureId === f.id
+                              isUnread
+                                ? 'bg-amber-50/70 ring-1 ring-amber-300 border-l-4 border-l-amber-500 font-medium'
+                                : highlightedFixtureId === f.id
                                 ? 'bg-emerald-50/90 ring-2 ring-emerald-500 border-emerald-400 font-bold shadow-md'
                                 : isSelectedInDrawer
                                 ? 'bg-indigo-50/70 ring-1 ring-inset ring-indigo-300 font-medium'
@@ -13920,6 +14323,17 @@ export default function BrokerDeskWorkspace() {
                           >
                             {/* Columna 1: Ruta / Carga */}
                             <td className="py-2.5 px-3 align-top min-w-[160px]">
+                              {isUnread && (
+                                <div className="mb-1.5 flex items-center gap-1.5">
+                                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300 shadow-2xs">
+                                    <span className="relative flex h-2 w-2">
+                                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                                      <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+                                    </span>
+                                    <span>● {unreadInfo.badgeLabel}</span>
+                                  </span>
+                                </div>
+                              )}
                               <div className="font-black text-xs text-slate-900 flex items-center gap-1.5 flex-wrap">
                                 <span>{f.load_port || 'POL'}</span>
                                 <i className="fa-solid fa-arrow-right text-[9px] text-slate-400"></i>
@@ -14133,6 +14547,14 @@ export default function BrokerDeskWorkspace() {
                                 <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${statusBadge.style}`}>
                                   {statusBadge.label}
                                 </span>
+                                {/* Píldora Siguiente Acción Recomendada */}
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[8px] font-black uppercase tracking-wider border shadow-2xs ${nextAction.style}`}
+                                  title={`Siguiente acción recomendada: ${nextAction.label}`}
+                                >
+                                  <i className={`fa-solid ${nextAction.icon} text-[7px]`}></i>
+                                  <span>{nextAction.label}</span>
+                                </span>
                                 {currentWorkflow?.workflow_stage && (
                                   <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[8px] font-bold uppercase tracking-wider bg-purple-50 text-purple-800 border border-purple-200">
                                     <i className="fa-solid fa-arrows-spin text-[7px] text-purple-600"></i>
@@ -14176,12 +14598,13 @@ export default function BrokerDeskWorkspace() {
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setDrawerFixtureId(f.id);
-                                    setDrawerNotes(f.notes || '');
+                                    handleOpenFixtureDrawer(f.id, f.notes);
                                   }}
                                   className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-xs transition cursor-pointer shadow-2xs ${
                                     isSelectedInDrawer
                                       ? 'bg-indigo-700 text-white shadow-xs'
+                                      : isUnread
+                                      ? 'bg-amber-400 hover:bg-amber-500 text-slate-950 border border-amber-500 font-black'
                                       : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'
                                   }`}
                                   title="Abrir panel de gestión de este fixture"

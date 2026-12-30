@@ -594,3 +594,426 @@ test('10. Chat Normal vs Escáner/Subida: No auto-vincula documento fantasma en 
     delete globalThis.window.limpiarAuditoriaMadre;
   }
 });
+
+test('11. Deduplicación por event.id: el mismo evento no se dispara dos veces (memoria Set y sessionStorage)', async () => {
+  const {
+    seleccionarEventoGanadorMadre,
+    notifiedEventIds,
+    resetRadarForTests,
+    registrarEventoNotificado
+  } = await import('../src/utils/madreProactiveBridge.js');
+
+  const storageMap = new Map();
+  globalThis.sessionStorage = {
+    getItem: (k) => storageMap.get(k) || null,
+    setItem: (k, v) => storageMap.set(k, String(v)),
+    removeItem: (k) => storageMap.delete(k),
+    clear: () => storageMap.clear()
+  };
+
+  try {
+    resetRadarForTests();
+    assert.equal(notifiedEventIds.size, 0);
+
+    const eventoPrueba = {
+      id: 'evt-test-101',
+      tipo: 'oferta_recibida',
+      expedienteRef: 'RDM/2026-9912',
+      payload: {
+        fleteUnitario: 32.5,
+        vesselName: 'Nordic Bulk'
+      }
+    };
+
+    // 1. Primer poll: el evento no ha sido notificado -> debe seleccionarse
+    const ganador1 = seleccionarEventoGanadorMadre([eventoPrueba]);
+    assert.ok(ganador1, 'En el primer poll el evento debe ser seleccionado');
+    assert.equal(ganador1.id, 'evt-test-101');
+    assert.equal(ganador1.tipo, 'oferta_recibida');
+    assert.ok(notifiedEventIds.has('evt-test-101'), 'Debe guardarse en el Set notifiedEventIds');
+
+    // Comprobación de persistencia en sessionStorage
+    const stored = globalThis.sessionStorage.getItem('madre_notified_event_ids');
+    assert.ok(stored, 'Debe persistirse en sessionStorage');
+    assert.ok(stored.includes('evt-test-101'), 'sessionStorage debe contener el id del evento');
+
+    // 2. Segundo poll: el mismo evento llega de nuevo -> NO se debe disparar (retorna null)
+    const ganador2 = seleccionarEventoGanadorMadre([eventoPrueba]);
+    assert.equal(ganador2, null, 'El mismo evento ya notificado debe ser descartado (deduplicación estricta)');
+
+    // 3. Llega un lote mixto (evento viejo + evento nuevo)
+    const eventoNuevo = {
+      id: 'evt-test-102',
+      tipo: 'oferta_recibida',
+      expedienteRef: 'RDM/2026-9915',
+      payload: { fleteUnitario: 28.0 }
+    };
+
+    const ganador3 = seleccionarEventoGanadorMadre([eventoPrueba, eventoNuevo]);
+    assert.ok(ganador3, 'Debe seleccionar el evento nuevo ignorando el viejo');
+    assert.equal(ganador3.id, 'evt-test-102');
+  } finally {
+    resetRadarForTests();
+  }
+});
+
+test('12. Priorización anti-ruido: si llegan oferta_recibida y comparativa_ofertas juntos, solo dispara comparativa_ofertas', async () => {
+  const {
+    seleccionarEventoGanadorMadre,
+    notifiedEventIds,
+    resetRadarForTests
+  } = await import('../src/utils/madreProactiveBridge.js');
+
+  try {
+    resetRadarForTests();
+
+    // Caso A: oferta_recibida y comparativa_ofertas para el MISMO expediente
+    const evOferta = {
+      id: 'ev-of-1',
+      tipo: 'oferta_recibida',
+      expedienteRef: 'RDM/2026-8800',
+      payload: { flete: 29.5, owner: 'Atlas Bulk' }
+    };
+
+    const evComp = {
+      id: 'ev-comp-1',
+      tipo: 'comparativa_ofertas',
+      expedienteRef: 'RDM/2026-8800',
+      payload: {
+        ranking: [
+          { rank: 1, owner: 'Atlas Bulk', rate: 29.5 },
+          { rank: 2, owner: 'Maritime Blue', rate: 31.0 }
+        ]
+      }
+    };
+
+    const ganadorMismoExp = seleccionarEventoGanadorMadre([evOferta, evComp]);
+    assert.ok(ganadorMismoExp, 'Debe seleccionar un evento');
+    assert.equal(ganadorMismoExp.id, 'ev-comp-1', 'Debe priorizar SOLO comparativa_ofertas sobre oferta_recibida');
+    assert.equal(ganadorMismoExp.tipo, 'comparativa_ofertas');
+
+    // Comprobar que evOferta fue marcado como notificado (suprimido) para no repetirlo en polls futuros
+    assert.ok(notifiedEventIds.has('ev-of-1'), 'La oferta superseded debe quedar marcada como notificada');
+    assert.ok(notifiedEventIds.has('ev-comp-1'), 'La comparativa debe quedar marcada como notificada');
+
+    // Siguiente poll con la oferta suelta -> debe descartarse
+    const rePollOferta = seleccionarEventoGanadorMadre([evOferta]);
+    assert.equal(rePollOferta, null, 'La oferta suelta superseded no debe volver a dispararse');
+
+    // Caso B: pda_recibida y comparativa_pdas para el mismo expediente
+    resetRadarForTests();
+    const evPda = {
+      id: 'ev-pda-1',
+      tipo: 'pda_recibida',
+      expedienteRef: 'RDM/2026-7700',
+      payload: { costTotal: 12500 }
+    };
+    const evCompPda = {
+      id: 'ev-comp-pda-1',
+      tipo: 'comparativa_pdas',
+      expedienteRef: 'RDM/2026-7700',
+      payload: { mejorPda: 11200 }
+    };
+
+    const ganadorPda = seleccionarEventoGanadorMadre([evPda, evCompPda]);
+    assert.equal(ganadorPda.id, 'ev-comp-pda-1', 'Debe priorizar comparativa_pdas sobre pda_recibida');
+
+    // Caso C: Jerarquía global de prioridad entre eventos distintos
+    // comparativas > pda_recibida > oferta_recibida > nueva_consulta_carga / solicitud_carga_recibida
+    resetRadarForTests();
+    const evSolicitud = { id: 'ev-sol-1', tipo: 'nueva_consulta_carga', expedienteRef: 'EXP-1' };
+    const evOferta2 = { id: 'ev-of-2', tipo: 'oferta_recibida', expedienteRef: 'EXP-2' };
+    const evPda2 = { id: 'ev-pda-2', tipo: 'pda_recibida', expedienteRef: 'EXP-3' };
+    const evCompCharterer = { id: 'ev-comp-ch-1', tipo: 'comparativa_ofertas_cargador', expedienteRef: 'EXP-4' };
+
+    // Comparativa gana sobre todos
+    const ganadorGlobalComp = seleccionarEventoGanadorMadre([evSolicitud, evOferta2, evPda2, evCompCharterer]);
+    assert.equal(ganadorGlobalComp.id, 'ev-comp-ch-1', 'Comparativa debe ganar sobre todos los demás tipos');
+
+    // Sin comparativa, PDA gana sobre oferta y solicitud
+    resetRadarForTests();
+    const ganadorGlobalPda = seleccionarEventoGanadorMadre([evSolicitud, evOferta2, evPda2]);
+    assert.equal(ganadorGlobalPda.id, 'ev-pda-2', 'PDA debe ganar sobre oferta y solicitud');
+
+    // Sin PDA, oferta gana sobre solicitud
+    resetRadarForTests();
+    const ganadorGlobalOferta = seleccionarEventoGanadorMadre([evSolicitud, evOferta2]);
+    assert.equal(ganadorGlobalOferta.id, 'ev-of-2', 'Oferta debe ganar sobre nueva_consulta_carga');
+  } finally {
+    resetRadarForTests();
+  }
+});
+
+test('13. Aviso preventivo al cargador sin mandato o con perfil incompleto (evaluarPublicacionCargaSinMandato)', async () => {
+  const {
+    evaluarPublicacionCargaSinMandato,
+    resetMandateCooldownForTests
+  } = await import('../src/utils/madreProactiveBridge.js');
+
+  const originalFetch = globalThis.fetch;
+  let chatCallPayload = null;
+
+  globalThis.fetch = async (url, opts) => {
+    if (url.includes('madre-chat')) {
+      chatCallPayload = JSON.parse(opts.body);
+      return {
+        ok: true,
+        json: async () => ({
+          voiceSummary: 'Atención: Estás intentando publicar una carga sin mandato verificado.',
+          respuesta: 'Recomendamos adjuntar prueba de mandato para recibir mejores ofertas de armadores.'
+        })
+      };
+    }
+    return {
+      ok: true,
+      json: async () => ({ ok: true }),
+      arrayBuffer: async () => new ArrayBuffer(1)
+    };
+  };
+
+  try {
+    resetMandateCooldownForTests();
+
+    // Caso A: Falta mandato (tieneMandato = false, perfilEmpresaCompleto = true)
+    chatCallPayload = null;
+    const resSinMandato = evaluarPublicacionCargaSinMandato({
+      tieneMandato: false,
+      perfilEmpresaCompleto: true,
+      pol: 'Algeciras',
+      pod: 'Genoa',
+      cargoQty: 10000
+    });
+
+    assert.ok(resSinMandato, 'Debe disparar evaluación de aviso preventivo');
+    assert.equal(resSinMandato.evento_proactivo, 'publicacion_sin_mandato');
+    assert.equal(resSinMandato.parametros.tieneMandato, false);
+    assert.equal(resSinMandato.parametros.perfilEmpresaCompleto, true);
+    assert.equal(resSinMandato.parametros.pol, 'Algeciras');
+    assert.equal(resSinMandato.parametros.cargoQty, 10000);
+
+    // Caso B: Control anti-spam dentro de 15 segundos -> debe retornar null
+    const resSpam = evaluarPublicacionCargaSinMandato({
+      tieneMandato: false,
+      perfilEmpresaCompleto: true,
+      pol: 'Algeciras',
+      pod: 'Genoa',
+      cargoQty: 10000
+    });
+    assert.equal(resSpam, null, 'En menos de 15 segundos debe ser bloqueado por anti-spam');
+
+    // Caso C: Falta perfil de empresa (tieneMandato = true, perfilEmpresaCompleto = false)
+    resetMandateCooldownForTests();
+    const resSinPerfil = evaluarPublicacionCargaSinMandato({
+      tieneMandato: true,
+      perfilEmpresaCompleto: false,
+      pol: 'Santos',
+      pod: 'Rotterdam',
+      cargoQty: 30000
+    });
+    assert.ok(resSinPerfil, 'Debe disparar aviso si falta perfil de empresa');
+    assert.equal(resSinPerfil.evento_proactivo, 'publicacion_sin_mandato');
+    assert.equal(resSinPerfil.parametros.tieneMandato, true);
+    assert.equal(resSinPerfil.parametros.perfilEmpresaCompleto, false);
+
+    // Caso D: AMBOS TRUE (tiene mandato Y perfil completo) -> NO dispara nada (retorna null)
+    resetMandateCooldownForTests();
+    const resCompleto = evaluarPublicacionCargaSinMandato({
+      tieneMandato: true,
+      perfilEmpresaCompleto: true,
+      pol: 'Valencia',
+      pod: 'Oran',
+      cargoQty: 5000
+    });
+    assert.equal(resCompleto, null, 'Si tiene mandato y perfil completo, NO debe disparar ningún aviso');
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetMandateCooldownForTests();
+  }
+});
+
+test('14. Radar Comercial Silencioso: ciclo completo, query params dinámicos, control de visibilidad y fallback de endpoint', async () => {
+  const {
+    ejecutarCicloRadarMadre,
+    obtenerSesionRolActivo,
+    resetRadarForTests,
+    MADRE_EVENTS_ENDPOINT,
+    MADRE_EVENTS_FALLBACK_ENDPOINT
+  } = await import('../src/utils/madreProactiveBridge.js');
+
+  const originalFetch = globalThis.fetch;
+  const requestedUrls = [];
+  let chatFired = false;
+
+  globalThis.fetch = async (url, opts) => {
+    requestedUrls.push(url);
+    if (url.includes('madre-events')) {
+      return {
+        ok: true,
+        json: async () => ({
+          success: true,
+          checkedAt: '2026-12-30T15:00:00.000Z',
+          events: [
+            {
+              id: 'evt-radar-999',
+              tipo: 'comparativa_ofertas',
+              expedienteRef: 'RDM/2026-1122',
+              payload: {
+                comparativa: { bestRate: 25.0 }
+              }
+            }
+          ]
+        })
+      };
+    }
+    if (url.includes('madre-chat')) {
+      chatFired = true;
+      return {
+        ok: true,
+        json: async () => ({
+          voiceSummary: 'Tienes una nueva comparativa de ofertas disponible en el expediente RDM/2026-1122.',
+          respuesta: 'Se han recibido nuevas ofertas comparativas.'
+        })
+      };
+    }
+    return { ok: true, arrayBuffer: async () => new ArrayBuffer(1) };
+  };
+
+  try {
+    resetRadarForTests();
+
+    // 1. Caso sin sesión activa: no debe hacer fetch
+    globalThis.window = globalThis.window || {};
+    delete globalThis.window.__madreRadarSessionOverride;
+    delete globalThis.window.brokerUserId;
+    delete globalThis.window.ownerOrgId;
+    delete globalThis.window.chartererOrgId;
+    globalThis.window.getGlobalViewMode = () => 'guest';
+
+    requestedUrls.length = 0;
+    await ejecutarCicloRadarMadre();
+    assert.equal(requestedUrls.length, 0, 'Sin sesión/rol activo identificable no debe realizar peticiones');
+
+    // 2. Caso con sesión broker activa y pestaña visible
+    globalThis.window.__madreRadarSessionOverride = {
+      role: 'broker',
+      brokerUserId: 'usr_broker_789',
+      id: 'usr_broker_789'
+    };
+    globalThis.document.visibilityState = 'visible';
+    globalThis.window.State = { reference: 'RDM/2026-1122' };
+
+    let dispatchedRadarEvents = null;
+    globalThis.window.dispatchEvent = (ev) => {
+      if (ev?.type === 'madre:radar-events') {
+        dispatchedRadarEvents = ev.detail?.events;
+      }
+    };
+
+    requestedUrls.length = 0;
+    chatFired = false;
+    await ejecutarCicloRadarMadre();
+
+    assert.ok(requestedUrls.length > 0, 'Con sesión broker activa debe consultar madre-events');
+    const targetQuery = requestedUrls[0];
+    assert.ok(targetQuery.includes('role=broker'), 'Debe incluir role=broker');
+    assert.ok(targetQuery.includes('brokerUserId=usr_broker_789'), 'Debe incluir brokerUserId');
+    assert.ok(targetQuery.includes('since='), 'Debe incluir param since');
+    assert.ok(targetQuery.includes('expedienteRefs='), 'Debe incluir expedienteRefs');
+    assert.ok(chatFired, 'Al recibir comparativa_ofertas debe lanzar alerta proactiva a madre-chat');
+    assert.ok(dispatchedRadarEvents, 'Debe disparar evento local window madre:radar-events para actualizar la UI en tiempo real');
+    assert.equal(dispatchedRadarEvents.length, 1);
+    assert.equal(dispatchedRadarEvents[0].id, 'evt-radar-999');
+
+    // 3. Caso pestaña oculta (document.visibilityState = 'hidden'): no debe consultar
+    requestedUrls.length = 0;
+    globalThis.document.visibilityState = 'hidden';
+    await ejecutarCicloRadarMadre();
+    assert.equal(requestedUrls.length, 0, 'Con pestaña oculta no debe consultar el radar');
+
+    // 4. Caso Fallback: Si el endpoint primario falla, debe consultar el endpoint de fallback sin romper
+    globalThis.document.visibilityState = 'visible';
+    requestedUrls.length = 0;
+    globalThis.fetch = async (url) => {
+      requestedUrls.push(url);
+      if (url.startsWith(MADRE_EVENTS_ENDPOINT)) {
+        return { ok: false, status: 500 };
+      }
+      if (url.includes('/.netlify/functions/madre-events')) {
+        return {
+          ok: true,
+          json: async () => ({ success: true, events: [] })
+        };
+      }
+      return { ok: true, json: async () => ({}) };
+    };
+
+    await ejecutarCicloRadarMadre();
+    assert.ok(requestedUrls.some(u => u.includes('/.netlify/functions/madre-events')), 'Debe intentar el endpoint de fallback');
+  } finally {
+    globalThis.fetch = originalFetch;
+    delete globalThis.window.__madreRadarSessionOverride;
+    delete globalThis.window.State;
+    resetRadarForTests();
+  }
+});
+
+test('15. Reconocimiento robusto de roles: obtenerSesionRolActivo reconoce siglas (BRK, OWN, CHR), tildes y desbloqueo pointerdown', async () => {
+  const { obtenerSesionRolActivo } = await import('../src/utils/madreProactiveBridge.js');
+
+  // 1. Verificación en código fuente de listener pointerdown global ligero
+  assert.match(
+    bridgeSource,
+    /addEventListener\(['"]pointerdown['"][\s\S]*?desbloquearAudioProactivoMadre[\s\S]*?once:\s*true/,
+    'madreProactiveBridge.js debe registrar listener pointerdown con once: true para desbloquear audio en primer clic global'
+  );
+
+  const oldGlobalViewMode = globalThis.window?.getGlobalViewMode;
+  const oldBrokerId = globalThis.window?.brokerUserId;
+  const oldOwnerId = globalThis.window?.ownerOrgId;
+  const oldChartererId = globalThis.window?.chartererOrgId;
+
+  try {
+    globalThis.window = globalThis.window || {};
+    delete globalThis.window.__madreRadarSessionOverride;
+
+    // A. Rol 'BRK'
+    globalThis.window.brokerUserId = 'brk_user_001';
+    globalThis.window.getGlobalViewMode = () => 'BRK';
+    const sesionBrk = obtenerSesionRolActivo();
+    assert.ok(sesionBrk, 'Debe resolver sesión para BRK');
+    assert.equal(sesionBrk.role, 'broker');
+    assert.equal(sesionBrk.brokerUserId, 'brk_user_001');
+
+    // B. Rol 'Bróker (BRK)' con tilde y texto extendido
+    globalThis.window.getGlobalViewMode = () => 'Bróker (BRK)';
+    const sesionBrokerTilde = obtenerSesionRolActivo();
+    assert.ok(sesionBrokerTilde, 'Debe resolver sesión para Bróker (BRK) con tilde');
+    assert.equal(sesionBrokerTilde.role, 'broker');
+    assert.equal(sesionBrokerTilde.brokerUserId, 'brk_user_001');
+
+    // C. Rol 'OWN'
+    globalThis.window.ownerOrgId = 'own_org_002';
+    globalThis.window.getGlobalViewMode = () => 'OWN';
+    const sesionOwn = obtenerSesionRolActivo();
+    assert.ok(sesionOwn, 'Debe resolver sesión para OWN');
+    assert.equal(sesionOwn.role, 'owner');
+    assert.equal(sesionOwn.ownerOrgId, 'own_org_002');
+
+    // D. Rol 'CHR'
+    globalThis.window.chartererOrgId = 'chr_org_003';
+    globalThis.window.getGlobalViewMode = () => 'CHR';
+    const sesionChr = obtenerSesionRolActivo();
+    assert.ok(sesionChr, 'Debe resolver sesión para CHR');
+    assert.equal(sesionChr.role, 'charterer');
+    assert.equal(sesionChr.chartererOrgId, 'chr_org_003');
+  } finally {
+    if (oldGlobalViewMode) globalThis.window.getGlobalViewMode = oldGlobalViewMode;
+    else delete globalThis.window.getGlobalViewMode;
+    if (oldBrokerId) globalThis.window.brokerUserId = oldBrokerId;
+    else delete globalThis.window.brokerUserId;
+    if (oldOwnerId) globalThis.window.ownerOrgId = oldOwnerId;
+    else delete globalThis.window.ownerOrgId;
+    if (oldChartererId) globalThis.window.chartererOrgId = oldChartererId;
+    else delete globalThis.window.chartererOrgId;
+  }
+});
