@@ -26,6 +26,10 @@ import { printCleanGenconDocument, downloadCpDraftEmlOrPdf, stabilizeGenconHtml 
 import { buildSanitizedMandateProof } from '../utils/mandateProofZeroLeak.mjs';
 import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
 import { formatFleetOpenDate, formatLaycanRange } from '../utils/ownerFleetDateHelper.mjs';
+import {
+  evaluarPublicacionCargaSinMandato,
+  desbloquearAudioProactivoMadre
+} from '../utils/madreProactiveBridge.js';
 
 export const ALLOWED_LAYTIME_TERMS = ['SHINC', 'SHEX', 'SHEX UU', 'SHEX EIU', 'FHEX', 'FHEX UU', 'WWD SHINC', 'WWD SHEX'];
 export const ALLOWED_FREIGHT_TERMS = ['FIOS', 'FIOST', 'FIO', 'FILO', 'LIFO', 'LINER'];
@@ -1529,6 +1533,20 @@ export default function ShipperPortalWorkspace() {
   const handleQuickPublishSubmit = async (e, bypassUnverified = false) => {
     if (e && e.preventDefault) e.preventDefault();
     setCargoSubmitError('');
+
+    // Aviso preventivo al cargador sin mandato o con perfil incompleto (100% preventivo y NO bloqueante)
+    try {
+      const tieneMandato = Boolean(newCargoForm.mandateProofFile || newCargoForm.mandateProofName);
+      const perfilEmpresaCompleto = Boolean(company?.name && (company?.taxIdVat || company?.contactEmail));
+      evaluarPublicacionCargaSinMandato({
+        tieneMandato,
+        perfilEmpresaCompleto,
+        pol: newCargoForm.pol_name,
+        pod: newCargoForm.pod_name,
+        cargoQty: Number(newCargoForm.cargo_qty_mt) || 0
+      });
+    } catch (_) {}
+
     if (!newCargoForm.cargo_product || !newCargoForm.cargo_qty_mt || !newCargoForm.pol_name || !newCargoForm.pod_name) {
       setCargoSubmitError('Por favor complete los campos obligatorios (*).');
       return;
@@ -5677,7 +5695,10 @@ Departamento de Fletamentos
                       <button
                         type="button"
                         data-allow-charterer-60="true"
-                        onClick={() => handleQuickPublishSubmit(null, true)}
+                        onClick={() => {
+                          try { desbloquearAudioProactivoMadre(); } catch (_) {}
+                          handleQuickPublishSubmit(null, true);
+                        }}
                         className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs transition cursor-pointer"
                       >
                         <span>{tPortal('Publicar sin verificar bajo mi responsabilidad', lang)}</span>
@@ -5717,6 +5738,9 @@ Departamento de Fletamentos
                   data-allow-charterer-60="true"
                   data-solid-action="true"
                   disabled={isSubmittingCargo}
+                  onClick={() => {
+                    try { desbloquearAudioProactivoMadre(); } catch (_) {}
+                  }}
                   style={{ backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#1d4ed8' }}
                   className="sc-btn-solid-blue px-3 py-1.5 text-xs rounded-lg whitespace-nowrap shrink-0 bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-xs disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
                 >

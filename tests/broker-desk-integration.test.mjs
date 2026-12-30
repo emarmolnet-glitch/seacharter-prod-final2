@@ -4390,6 +4390,210 @@ test('56. Bloqueo de doble clic, deduplicación de GET y blindaje contra ráfaga
   assert.equal(getRes3.success, true);
 });
 
+test('57. Chivatos reactivos, filtro Solo con novedades y etiqueta Siguiente acción en Pipeline Fixtures (MADRE Radar Sync)', async () => {
+  const brokerDeskSource = await readFile(new URL('../src/components/BrokerDeskWorkspace.jsx', import.meta.url), 'utf8');
+  const bridgeSource = await readFile(new URL('../src/utils/madreProactiveBridge.js', import.meta.url), 'utf8');
+
+  // 1. Verificación de emisión de evento en madreProactiveBridge.js
+  assert.match(
+    bridgeSource,
+    /window\.dispatchEvent\(new\s+(?:CustomEvent|EvClass)\(['"]madre:radar-events['"]/,
+    'madreProactiveBridge.js debe disparar window CustomEvent("madre:radar-events") con los eventos nuevos'
+  );
+
+  // 2. Verificación de escucha en tiempo real y persistencia en BrokerDeskWorkspace.jsx
+  assert.match(
+    brokerDeskSource,
+    /addEventListener\(['"]madre:radar-events['"]/,
+    'BrokerDeskWorkspace.jsx debe escuchar madre:radar-events en tiempo real'
+  );
+  assert.match(
+    brokerDeskSource,
+    /seacharter_broker_fixture_last_opened/,
+    'BrokerDeskWorkspace.jsx debe persistir lastOpenedByFixture en localStorage'
+  );
+
+  // 3. Verificación de UI: Chivato de novedades en la pestaña Pipeline Fixtures
+  assert.match(
+    brokerDeskSource,
+    /unreadFixturesCount\s*>\s*0/,
+    'La pestaña Pipeline Fixtures debe comprobar unreadFixturesCount > 0 para mostrar el chivato'
+  );
+  assert.match(
+    brokerDeskSource,
+    /●\s*\{\s*unreadFixturesCount\s*\}\s*\{\s*unreadFixturesCount\s*===\s*1\s*\?\s*['"]nueva['"]\s*:\s*['"]nuevas['"]\s*\}/,
+    'La pestaña Pipeline Fixtures debe mostrar el badge pulsante con ● N nuevas'
+  );
+
+  // 4. Verificación de UI: Toggle y filtro rápido "Solo con novedades"
+  assert.match(
+    brokerDeskSource,
+    /data-action=['"]toggle-only-unread['"]/,
+    'Debe existir un botón/píldora con data-action="toggle-only-unread"'
+  );
+  assert.match(
+    brokerDeskSource,
+    /Solo con novedades/,
+    'El botón de filtro rápido debe indicar "Solo con novedades"'
+  );
+
+  // 5. Verificación de ordenación y marcado visual en la tabla
+  assert.match(
+    brokerDeskSource,
+    /bUnread\s*-\s*aUnread/,
+    'filteredFixtures debe ordenar las filas no leídas arriba del todo (bUnread - aUnread)'
+  );
+  assert.match(
+    brokerDeskSource,
+    /data-is-unread/,
+    'Las filas de la tabla deben exponer data-is-unread'
+  );
+  assert.match(
+    brokerDeskSource,
+    /unreadInfo\.badgeLabel/,
+    'La fila debe renderizar la etiqueta con la novedad específica'
+  );
+
+  // 6. Verificación de apagado de chivato al abrir el fixture
+  assert.match(
+    brokerDeskSource,
+    /markFixtureAsRead\(f\.id\)|markFixtureAsRead\(targetFixture\.id\)|markFixtureAsRead\(drawerFixtureId\)/,
+    'Abrir un fixture debe invocar markFixtureAsRead para apagar el chivato'
+  );
+
+  // 7. Prueba lógica pura con registro de jsx-loader
+  try {
+    const { register } = await import('node:module');
+    register(new URL('./jsx-loader.mjs', import.meta.url));
+  } catch (_) {}
+
+  const {
+    computeFixtureUnreadStatus,
+    computeRecommendedNextAction
+  } = await import('../src/components/BrokerDeskWorkspace.jsx');
+
+  const fixMock = {
+    id: 'fx-test-77',
+    reference: 'RDM/2026-7701',
+    status: 'FIRM_OFFER',
+    blind_status: 'awaiting_owner_quote',
+    load_port: 'Santander',
+    discharge_port: 'Liverpool'
+  };
+
+  // A. Sin eventos ni PDAs recientes -> isUnread es false
+  const statusLimpio = computeFixtureUnreadStatus(fixMock, { 'fx-test-77': Date.now() }, {}, 'broker');
+  assert.equal(statusLimpio.isUnread, false, 'Fixture sin eventos posteriores a lastOpened no debe estar unread');
+
+  // B. Llega evento madre:radar-events para ese fixture con timestamp posterior a lastOpened
+  const radarEventsMap = {
+    'fx-test-77': {
+      tipo: 'comparativa_ofertas',
+      timestamp: Date.now() + 5000,
+      payload: { ranking: [1, 2] }
+    }
+  };
+  const statusConRadar = computeFixtureUnreadStatus(fixMock, { 'fx-test-77': Date.now() }, radarEventsMap, 'broker');
+  assert.equal(statusConRadar.isUnread, true, 'Debe marcarse como no leído al recibir evento del radar');
+  assert.equal(statusConRadar.badgeLabel, 'Nueva comparativa');
+
+  // C. El bróker abre el fixture (lastOpened se actualiza a un timestamp posterior) -> se apaga el chivato
+  const lastOpenedActualizado = { 'fx-test-77': Date.now() + 10000 };
+  const statusApagado = computeFixtureUnreadStatus(fixMock, lastOpenedActualizado, radarEventsMap, 'broker');
+  assert.equal(statusApagado.isUnread, false, 'Al abrir el fixture se debe apagar el chivato');
+
+  // D. PDA recibida posterior a lastOpened -> marca unread con Nueva PDA · $13,000
+  const fixConPda = {
+    ...fixMock,
+    id: 'fx-test-88',
+    pda_submitted_at: new Date(Date.now() + 2000).toISOString(),
+    pda_amount_usd: 13000
+  };
+  const statusConPda = computeFixtureUnreadStatus(fixConPda, { 'fx-test-88': Date.now() }, {}, 'broker');
+  assert.equal(statusConPda.isUnread, true);
+  assert.equal(statusConPda.badgeLabel, 'Nueva PDA · $13,000');
+
+  // E. Cotización de armador posterior a lastOpened -> marca unread con Nueva oferta
+  const fixConOferta = {
+    ...fixMock,
+    id: 'fx-test-99',
+    owner_quoted_at: new Date(Date.now() + 3000).toISOString(),
+    owner_quoted_rate_usd: 28.5
+  };
+  const statusConOferta = computeFixtureUnreadStatus(fixConOferta, { 'fx-test-99': Date.now() }, {}, 'broker');
+  assert.equal(statusConOferta.isUnread, true);
+  assert.equal(statusConOferta.badgeLabel, 'Nueva oferta · $28.50/MT');
+
+  // F. Píldora de Siguiente Acción según estado real
+  const actFixed = computeRecommendedNextAction({ status: 'FIXED' });
+  assert.ok(actFixed.label.includes('Fijada') || actFixed.label.includes('CP Emitida'));
+
+  const actAccepted = computeRecommendedNextAction({ blind_status: 'accepted_by_charterer' });
+  assert.equal(actAccepted.label, 'Formalizar Recap / CP');
+
+  const actPda = computeRecommendedNextAction({ status: 'FIRM_OFFER' }, 'RECEIVED', 'PENDING');
+  assert.equal(actPda.label, 'Enviar PDA al Armador');
+
+  const actSendBlind = computeRecommendedNextAction({
+    status: 'QUOTED_TO_BROKER',
+    blind_status: 'owner_quoted',
+    owner_quoted_at: '2026-12-30T10:00:00Z'
+  });
+  assert.equal(actSendBlind.label, 'Enviar oferta ciega al cliente');
+
+  const actAwaitingOwner = computeRecommendedNextAction({ blind_status: 'awaiting_owner_quote' });
+  assert.equal(actAwaitingOwner.label, 'Esperando armador');
+
+  const actMandate = computeRecommendedNextAction({ verification_status: 'UNVERIFIED', has_mandate: false });
+  assert.equal(actMandate.label, 'Solicitar mandato');
+
+  // G. Alineación de payload de Radar: financialBreakdown.total_usd
+  const radarPdaPayload = {
+    'fx-test-pda': {
+      tipo: 'pda_recibida',
+      timestamp: Date.now() + 6000,
+      payload: {
+        financialBreakdown: { total_usd: 14500 }
+      }
+    }
+  };
+  const statusPdaBreakdown = computeFixtureUnreadStatus({ id: 'fx-test-pda' }, { 'fx-test-pda': Date.now() }, radarPdaPayload, 'broker');
+  assert.equal(statusPdaBreakdown.isUnread, true);
+  assert.equal(statusPdaBreakdown.badgeLabel, 'Nueva PDA · $14,500');
+
+  // H. Alineación de payload de Radar: rateUsd
+  const radarOfferPayload = {
+    'fx-test-offer': {
+      tipo: 'oferta_recibida',
+      timestamp: Date.now() + 7000,
+      payload: {
+        rateUsd: 31.25
+      }
+    }
+  };
+  const statusOfferRateUsd = computeFixtureUnreadStatus({ id: 'fx-test-offer' }, { 'fx-test-offer': Date.now() }, radarOfferPayload, 'broker');
+  assert.equal(statusOfferRateUsd.isUnread, true);
+  assert.equal(statusOfferRateUsd.badgeLabel, 'Nueva oferta · $31.25/MT');
+
+  // I. Prioridad de comparativa evaluada antes que pda u oferta
+  const radarCompPayload = {
+    'fx-test-comp': {
+      tipo: 'comparativa_ofertas_pda',
+      timestamp: Date.now() + 8000,
+      payload: { financialBreakdown: { total_usd: 12000 } }
+    }
+  };
+  const statusCompFirst = computeFixtureUnreadStatus({ id: 'fx-test-comp' }, { 'fx-test-comp': Date.now() }, radarCompPayload, 'broker');
+  assert.equal(statusCompFirst.badgeLabel, 'Nueva comparativa', 'tipo.includes("comparativa") debe evaluarse antes que pda');
+
+  // J. Sincronización de window.brokerUserId
+  assert.match(
+    brokerDeskSource,
+    /window\.brokerUserId\s*=\s*(?:brokerUserId|effectiveUserId)/,
+    'BrokerDeskWorkspace.jsx debe sincronizar window.brokerUserId'
+  );
+});
+
 
 
 

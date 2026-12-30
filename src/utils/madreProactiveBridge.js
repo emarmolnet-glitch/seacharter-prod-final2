@@ -16,12 +16,55 @@
 export const MADRE_CHAT_ENDPOINT = "https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/madre-chat";
 export const MADRE_CHAT_FALLBACK_ENDPOINT = "/.netlify/functions/madre-chat";
 export const MADRE_VOICE_ENDPOINT = "https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/madre-voice";
+export const MADRE_EVENTS_ENDPOINT = "https://calm-shortbread-55bcfc.netlify.app/api/madre-events";
+export const MADRE_EVENTS_FALLBACK_ENDPOINT = "/.netlify/functions/madre-events";
 
 // Estado interno del puente proactivo
 let lastEvaluatedHash = "";
 let lastAlertTimestamp = 0;
 const ANTI_SPAM_COOLDOWN_MS = 15000;
 let autoDismissTimer = null;
+
+// Estado del radar comercial MADRE
+let radarTimer = null;
+let radarPollIntervalMs = 30000;
+let radarLastCheckedAt = null;
+let isRadarPollingActive = false;
+let lastMandateAlertTimestamp = 0;
+const MANDATE_COOLDOWN_MS = 15000;
+
+// Set de eventos ya notificados (deduplicación anti-ruido)
+export const notifiedEventIds = new Set();
+
+export function cargarNotifiedEventIds() {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const stored = sessionStorage.getItem('madre_notified_event_ids');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((id) => {
+            if (id) notifiedEventIds.add(String(id));
+          });
+        }
+      }
+    }
+  } catch (_) {}
+}
+
+export function registrarEventoNotificado(id) {
+  if (!id) return;
+  notifiedEventIds.add(String(id));
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const arr = Array.from(notifiedEventIds).slice(-200);
+      sessionStorage.setItem('madre_notified_event_ids', JSON.stringify(arr));
+    }
+  } catch (_) {}
+}
+
+// Inicialización silenciosa de IDs ya notificados
+cargarNotifiedEventIds();
 
 /**
  * TAREA 1: Desbloqueo de Web Audio / <audio> dentro del gesto del usuario (clic/submit).
@@ -307,12 +350,39 @@ export function evaluarAlertaProactivaMadre(resultadoCalculo = null, estadoPanta
  * TAREA 3: Llamada Silenciosa a madre-chat e Intervención en Cabecera
  * Mantiene el panel de chat de MADRE CERRADO.
  */
-export async function lanzarAlertaProactivaMadre(eventoProactivo, parametrosActivos) {
+export async function lanzarAlertaProactivaMadre(eventoProactivo, parametrosActivos = {}) {
   try {
     const rawLang = (typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ || (typeof window.getActiveLanguage === 'function' ? window.getActiveLanguage() : null)))
       || (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang')))
       || 'es';
     const currentLang = String(rawLang).toLowerCase().startsWith('en') ? 'en' : 'es';
+
+    const isComparativa = String(eventoProactivo || '').toLowerCase().includes('comparativa') || Boolean(parametrosActivos?.comparativa);
+    const expedienteRef = parametrosActivos?.expedienteRef ||
+      parametrosActivos?.expediente_ref ||
+      (typeof window !== 'undefined' ? (window.State?.reference || (typeof document !== 'undefined' ? document.getElementById('quick-ref')?.value : '')) : '');
+
+    const contextoUi = {
+      vista_activa: "seacharter_calculadora",
+      modulo_actual: "seacharter",
+      categoria_carga: parametrosActivos?.categoria_carga,
+      producto_especifico: parametrosActivos?.producto_especifico,
+      packaging: parametrosActivos?.packaging,
+      metodo_carga_pol: parametrosActivos?.metodo_carga_pol,
+      metodo_descarga_pod: parametrosActivos?.metodo_descarga_pod,
+      es_carga_envasada: parametrosActivos?.es_carga_envasada,
+      dossier_parameters: parametrosActivos,
+      parametros_activos: parametrosActivos,
+      ...(expedienteRef ? { expedienteRef, expediente_ref: expedienteRef } : {}),
+      ...(isComparativa ? { comparativa: parametrosActivos?.comparativa || parametrosActivos } : {}),
+      ...(parametrosActivos?.contexto_ui || {})
+    };
+
+    if (parametrosActivos?.tieneMandato !== undefined) contextoUi.tieneMandato = parametrosActivos.tieneMandato;
+    if (parametrosActivos?.perfilEmpresaCompleto !== undefined) contextoUi.perfilEmpresaCompleto = parametrosActivos.perfilEmpresaCompleto;
+    if (parametrosActivos?.pol) contextoUi.pol = parametrosActivos.pol;
+    if (parametrosActivos?.pod) contextoUi.pod = parametrosActivos.pod;
+    if (parametrosActivos?.cargoQty !== undefined) contextoUi.cargoQty = parametrosActivos.cargoQty;
 
     const payload = {
       evento_proactivo: eventoProactivo,
@@ -322,18 +392,9 @@ export async function lanzarAlertaProactivaMadre(eventoProactivo, parametrosActi
       uiLanguage: currentLang,
       lang: currentLang,
       userLanguage: currentLang,
-      contexto_ui: {
-        vista_activa: "seacharter_calculadora",
-        modulo_actual: "seacharter",
-        categoria_carga: parametrosActivos.categoria_carga,
-        producto_especifico: parametrosActivos.producto_especifico,
-        packaging: parametrosActivos.packaging,
-        metodo_carga_pol: parametrosActivos.metodo_carga_pol,
-        metodo_descarga_pod: parametrosActivos.metodo_descarga_pod,
-        es_carga_envasada: parametrosActivos.es_carga_envasada,
-        dossier_parameters: parametrosActivos,
-        parametros_activos: parametrosActivos
-      }
+      ...(expedienteRef ? { expedienteRef, expediente_ref: expedienteRef } : {}),
+      payload: parametrosActivos,
+      contexto_ui: contextoUi
     };
 
     let response = await fetch(MADRE_CHAT_ENDPOINT, {
@@ -499,6 +560,9 @@ export function mostrarAvisoCabeceraMadre(textoBreve, respuestaCompleta) {
     autoDismissTimer = setTimeout(() => {
       ocultarAvisoCabeceraMadre();
     }, 14000);
+    if (autoDismissTimer && typeof autoDismissTimer.unref === 'function') {
+      autoDismissTimer.unref();
+    }
   } catch (_) {}
 }
 
@@ -599,6 +663,487 @@ function escapeProactiveHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
+// =========================================================================
+// RADAR COMERCIAL PROACTIVO DATABRIDGE (GET /api/madre-events)
+// =========================================================================
+
+/**
+ * Obtiene el rol activo identificable (broker, owner o charterer) y su ID real.
+ * Si no hay sesión/rol identificable o no hay usuario/rol logueado, retorna null.
+ */
+export function obtenerSesionRolActivo() {
+  try {
+    if (typeof window === 'undefined') return null;
+
+    // Override manual para tests o forzado explícito
+    if (window.__madreRadarSessionOverride) {
+      return window.__madreRadarSessionOverride;
+    }
+
+    let rawRole = '';
+    if (typeof window.getGlobalViewMode === 'function') {
+      rawRole = window.getGlobalViewMode();
+    } else if (window.globalViewMode) {
+      rawRole = window.globalViewMode;
+    } else if (typeof document !== 'undefined') {
+      const modeEl = document.querySelector('[data-active-mode]');
+      if (modeEl) rawRole = modeEl.getAttribute('data-active-mode');
+    }
+    if (!rawRole && typeof sessionStorage !== 'undefined') {
+      rawRole = sessionStorage.getItem('seacharter_account_role') || sessionStorage.getItem('seacharter_user_role') || sessionStorage.getItem('seacharter_view_mode') || '';
+    }
+    if (!rawRole && typeof localStorage !== 'undefined') {
+      rawRole = localStorage.getItem('seacharter_account_role') || localStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_view_mode') || '';
+    }
+
+    const norm = String(rawRole || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+
+    let role = null;
+    if (norm === 'brk' || norm.includes('broker')) {
+      role = 'broker';
+    } else if (norm === 'own' || norm.includes('owner') || norm.includes('armador')) {
+      role = 'owner';
+    } else if (norm === 'chr' || norm.includes('charter') || norm.includes('fletador') || norm.includes('shipper')) {
+      role = 'charterer';
+    }
+
+    if (!role) return null;
+
+    if (role === 'broker') {
+      const brokerUserId = window.brokerUserId ||
+        window.currentBrokerUserId ||
+        (window.currentUser?.id && String(window.currentUser.id)) ||
+        (window.currentUserId && String(window.currentUserId)) ||
+        (window.session?.userId && String(window.session.userId)) ||
+        (window.session?.user?.id && String(window.session.user.id)) ||
+        (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('broker_user_id') || sessionStorage.getItem('seacharter_user_id'))) ||
+        (typeof localStorage !== 'undefined' && (localStorage.getItem('broker_user_id') || localStorage.getItem('seacharter_user_id'))) ||
+        null;
+
+      const trimmed = brokerUserId ? String(brokerUserId).trim() : '';
+      if (!trimmed) return null;
+      return { role: 'broker', brokerUserId: trimmed, id: trimmed };
+    }
+
+    if (role === 'owner') {
+      const ownerOrgId = window.ownerOrgId ||
+        window.ownerOrganizationId ||
+        window.currentOwnerOrgId ||
+        window.ownerCompanyId ||
+        (window.session?.organizationId && String(window.session.organizationId)) ||
+        (window.session?.organization?.id && String(window.session.organization.id)) ||
+        (window.session?.user?.organization_id && String(window.session.user.organization_id)) ||
+        (window.session?.user?.org_id && String(window.session.user.org_id)) ||
+        (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('owner_org_id') || sessionStorage.getItem('seacharter_org_id'))) ||
+        (typeof localStorage !== 'undefined' && (localStorage.getItem('owner_org_id') || localStorage.getItem('seacharter_org_id'))) ||
+        null;
+
+      const trimmed = ownerOrgId ? String(ownerOrgId).trim() : '';
+      if (!trimmed || trimmed === 'DEFAULT') return null;
+      return { role: 'owner', ownerOrgId: trimmed, id: trimmed };
+    }
+
+    if (role === 'charterer') {
+      const chartererOrgId = window.chartererOrgId ||
+        window.chartererOrganizationId ||
+        window.selectedChartererOrgId ||
+        window.currentChartererOrgId ||
+        (window.profile?.company?.id && String(window.profile.company.id)) ||
+        (window.profile?.organization?.id && String(window.profile.organization.id)) ||
+        (window.company?.id && String(window.company.id)) ||
+        (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('charterer_org_id') || sessionStorage.getItem('seacharter_charterer_org_id'))) ||
+        (typeof localStorage !== 'undefined' && (localStorage.getItem('charterer_org_id') || localStorage.getItem('seacharter_charterer_org_id'))) ||
+        null;
+
+      const trimmed = chartererOrgId ? String(chartererOrgId).trim() : '';
+      if (!trimmed) return null;
+      return { role: 'charterer', chartererOrgId: trimmed, id: trimmed };
+    }
+
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Obtiene las referencias de expedientes activas en pantalla y sesión (CSV).
+ */
+export function obtenerExpedienteRefsActivos() {
+  const refs = new Set();
+  try {
+    if (typeof document !== 'undefined') {
+      const el = document.getElementById('quick-ref');
+      const val = (el?.value || el?.textContent || '').trim();
+      if (val) refs.add(val);
+    }
+    if (typeof window !== 'undefined' && window.State) {
+      const stateRef = (window.State.reference || window.State.ref || window.State.expedienteRef || '').trim();
+      if (stateRef) refs.add(stateRef);
+    }
+    if (typeof sessionStorage !== 'undefined') {
+      const stored = sessionStorage.getItem('seacharter_open_expedientes') || sessionStorage.getItem('seacharter_active_refs');
+      if (stored) {
+        stored.split(',').map((s) => s.trim()).filter(Boolean).forEach((r) => refs.add(r));
+      }
+    }
+    if (typeof window !== 'undefined' && Array.isArray(window.__seacharter_open_refs)) {
+      window.__seacharter_open_refs.forEach((r) => {
+        if (r && typeof r === 'string') refs.add(r.trim());
+      });
+    }
+  } catch (_) {}
+  return Array.from(refs).join(',');
+}
+
+/**
+ * Obtiene las cargas activas en sesión para el rol cargador (CSV).
+ */
+export function obtenerCargoIdsActivos() {
+  const cargoIds = new Set();
+  try {
+    if (typeof window !== 'undefined') {
+      if (Array.isArray(window.__seacharter_active_cargo_ids)) {
+        window.__seacharter_active_cargo_ids.forEach((id) => {
+          if (id) cargoIds.add(String(id).trim());
+        });
+      }
+      if (window.activeCargoId) cargoIds.add(String(window.activeCargoId).trim());
+      if (window.activeCargoIds && Array.isArray(window.activeCargoIds)) {
+        window.activeCargoIds.forEach((id) => {
+          if (id) cargoIds.add(String(id).trim());
+        });
+      }
+    }
+    if (typeof sessionStorage !== 'undefined') {
+      const stored = sessionStorage.getItem('charterer_active_cargo_ids') || sessionStorage.getItem('seacharter_cargo_ids');
+      if (stored) {
+        stored.split(',').map((s) => s.trim()).filter(Boolean).forEach((id) => cargoIds.add(id));
+      }
+    }
+  } catch (_) {}
+  return Array.from(cargoIds).join(',');
+}
+
+/**
+ * Deduplicación y priorización anti-ruido:
+ * - Filtra eventos ya notificados (por id).
+ * - Si llegan varios eventos para el mismo expediente, prioriza SOLO el evento de comparativa.
+ * - Máximo 1 aviso hablado por ciclo de polling:
+ *   comparativas > pda_recibida > oferta_recibida > nueva_consulta_carga / solicitud_carga_recibida
+ * - Registra los eventos como notificados para que no se repitan.
+ */
+export function seleccionarEventoGanadorMadre(events = []) {
+  if (!Array.isArray(events) || events.length === 0) return null;
+
+  cargarNotifiedEventIds();
+
+  // 1. Filtrar eventos ya notificados
+  const nuevos = events.filter((e) => {
+    const id = e?.id || e?.eventId;
+    return id && !notifiedEventIds.has(String(id));
+  });
+
+  if (nuevos.length === 0) return null;
+
+  const getTipo = (e) => String(e?.tipo || e?.type || e?.eventType || '').toLowerCase();
+
+  const esComparativa = (tipo) => {
+    const t = String(tipo).toLowerCase();
+    return t === 'comparativa_ofertas' ||
+           t === 'comparativa_pdas' ||
+           t === 'comparativa_ofertas_cargador' ||
+           t.startsWith('comparativa_') ||
+           t.includes('comparativa');
+  };
+
+  const getRank = (tipo) => {
+    const t = String(tipo).toLowerCase();
+    if (esComparativa(t)) return 1;
+    if (t === 'pda_recibida' || t.includes('pda')) return 2;
+    if (t === 'oferta_recibida' || t.includes('oferta')) return 3;
+    if (t === 'nueva_consulta_carga' || t === 'solicitud_carga_recibida' || t.includes('consulta') || t.includes('solicitud')) return 4;
+    return 5;
+  };
+
+  const getExpRef = (e) => String(e?.expedienteRef || e?.expediente_ref || e?.payload?.expedienteRef || e?.payload?.expediente_ref || '').trim();
+
+  // 2. Agrupar por expediente para priorizar comparativas sobre eventos individuales del mismo expediente
+  const porExpediente = new Map();
+  const sinExpediente = [];
+
+  for (const ev of nuevos) {
+    const ref = getExpRef(ev);
+    if (ref) {
+      if (!porExpediente.has(ref)) porExpediente.set(ref, []);
+      porExpediente.get(ref).push(ev);
+    } else {
+      sinExpediente.push(ev);
+    }
+  }
+
+  const candidatos = [];
+
+  for (const [, evts] of porExpediente.entries()) {
+    if (evts.length === 1) {
+      candidatos.push(evts[0]);
+    } else {
+      const compEv = evts.find((e) => esComparativa(getTipo(e)));
+      if (compEv) {
+        candidatos.push(compEv);
+        for (const other of evts) {
+          const oId = other.id || other.eventId;
+          if (oId && oId !== (compEv.id || compEv.eventId)) {
+            registrarEventoNotificado(oId);
+          }
+        }
+      } else {
+        evts.sort((a, b) => getRank(getTipo(a)) - getRank(getTipo(b)));
+        candidatos.push(evts[0]);
+        for (let i = 1; i < evts.length; i++) {
+          const oId = evts[i].id || evts[i].eventId;
+          if (oId) registrarEventoNotificado(oId);
+        }
+      }
+    }
+  }
+
+  candidatos.push(...sinExpediente);
+  if (candidatos.length === 0) return null;
+
+  // 3. Máximo 1 aviso hablado por ciclo de polling: ordenar por jerarquía
+  candidatos.sort((a, b) => getRank(getTipo(a)) - getRank(getTipo(b)));
+
+  const ganador = candidatos[0];
+
+  // Marcar todos los eventos nuevos recibidos en este ciclo como notificados para evitar re-emisiones
+  for (const ev of nuevos) {
+    const id = ev.id || ev.eventId;
+    if (id) {
+      registrarEventoNotificado(id);
+    }
+  }
+
+  return ganador;
+}
+
+/**
+ * Ejecuta un ciclo de consulta al radar comercial DataBridge (GET /api/madre-events).
+ * Completamente silencioso ante errores de red o respuestas vacías.
+ */
+export async function ejecutarCicloRadarMadre() {
+  try {
+    // 1. Comprobar visibilidad de la pestaña
+    if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') {
+      return;
+    }
+
+    // 2. Comprobar sesión y rol activo con identificador real
+    const sesion = obtenerSesionRolActivo();
+    if (!sesion || !sesion.role || !sesion.id) {
+      return;
+    }
+
+    // 3. Inicializar since si es primer arranque
+    if (!radarLastCheckedAt) {
+      radarLastCheckedAt = new Date().toISOString();
+    }
+
+    // 4. Construir dinámicamente query params
+    const query = new URLSearchParams();
+    query.set('role', sesion.role);
+    if (sesion.role === 'broker') {
+      query.set('brokerUserId', sesion.brokerUserId || sesion.id);
+    } else if (sesion.role === 'owner') {
+      query.set('ownerOrgId', sesion.ownerOrgId || sesion.id);
+    } else if (sesion.role === 'charterer') {
+      query.set('chartererOrgId', sesion.chartererOrgId || sesion.id);
+    }
+
+    query.set('since', radarLastCheckedAt);
+
+    const expRefs = obtenerExpedienteRefsActivos();
+    if (expRefs) {
+      query.set('expedienteRefs', expRefs);
+    }
+
+    if (sesion.role === 'charterer') {
+      const cargoIds = obtenerCargoIdsActivos();
+      if (cargoIds) {
+        query.set('cargoIds', cargoIds);
+      }
+    }
+
+    // 5. Consulta con fallback
+    const targetUrl = `${MADRE_EVENTS_ENDPOINT}?${query.toString()}`;
+    let res = await fetch(targetUrl, {
+      method: 'GET',
+      headers: { Accept: 'application/json' }
+    }).catch(() => null);
+
+    if (!res || !res.ok) {
+      const fallbackUrl = `${MADRE_EVENTS_FALLBACK_ENDPOINT}?${query.toString()}`;
+      res = await fetch(fallbackUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json' }
+      }).catch(() => null);
+    }
+
+    if (!res || !res.ok) return;
+
+    const data = await res.json().catch(() => null);
+    if (!data) return;
+
+    if (data.checkedAt) {
+      radarLastCheckedAt = data.checkedAt;
+    }
+
+    const events = Array.isArray(data.events) ? data.events : (Array.isArray(data.data) ? data.data : []);
+    if (events.length === 0) return;
+
+    // Disparar evento local en tiempo real para chivatos y actualización reactiva en la UI
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        const EvClass = typeof CustomEvent === 'function' ? CustomEvent : window.CustomEvent;
+        if (EvClass) {
+          window.dispatchEvent(new EvClass('madre:radar-events', { detail: { events } }));
+        }
+      } catch (_) {}
+    }
+
+    // 6. Deduplicación y priorización anti-ruido
+    const ganador = seleccionarEventoGanadorMadre(events);
+    if (!ganador) return;
+
+    // 7. Preparar payload para lanzarAlertaProactivaMadre
+    const tipo = ganador.tipo || ganador.type || ganador.eventType;
+    const esComp = String(tipo).toLowerCase().includes('comparativa');
+    const expRef = ganador.expedienteRef || ganador.expediente_ref || ganador.payload?.expedienteRef || ganador.payload?.expediente_ref || '';
+
+    const payloadAlerta = {
+      ...(ganador.payload || {}),
+      expedienteRef: expRef,
+      expediente_ref: expRef,
+      ...(esComp ? { comparativa: ganador.payload?.comparativa || ganador.payload || {} } : {})
+    };
+
+    await lanzarAlertaProactivaMadre(tipo, payloadAlerta);
+  } catch (_) {
+    // Silencioso por directriz
+  }
+}
+
+/**
+ * Inicia el radar comercial de MADRE para polling recurrente cada 30 segundos.
+ */
+export function iniciarRadarComercialMadre(options = {}) {
+  try {
+    if (options.intervalMs && Number(options.intervalMs) > 0) {
+      radarPollIntervalMs = Number(options.intervalMs);
+    }
+    if (radarTimer) {
+      clearInterval(radarTimer);
+      radarTimer = null;
+    }
+    isRadarPollingActive = true;
+
+    if (!radarLastCheckedAt) {
+      radarLastCheckedAt = new Date().toISOString();
+    }
+
+    if (options.pollImmediate) {
+      ejecutarCicloRadarMadre().catch(() => {});
+    }
+
+    radarTimer = setInterval(() => {
+      ejecutarCicloRadarMadre().catch(() => {});
+    }, radarPollIntervalMs);
+
+    if (radarTimer && typeof radarTimer.unref === 'function') {
+      radarTimer.unref();
+    }
+  } catch (_) {}
+}
+
+/**
+ * Detiene el radar comercial de MADRE.
+ */
+export function detenerRadarComercialMadre(options = {}) {
+  try {
+    isRadarPollingActive = false;
+    if (radarTimer) {
+      clearInterval(radarTimer);
+      radarTimer = null;
+    }
+    if (options.resetSince) {
+      radarLastCheckedAt = null;
+    }
+  } catch (_) {}
+}
+
+/**
+ * AVISO PREVENTIVO AL CARGADOR SIN MANDATO
+ * 100% preventivo y NO bloqueante.
+ * Si tieneMandato === false o perfilEmpresaCompleto === false, desbloquea audio y dispara alerta.
+ * Respeta control anti-spam de 15 segundos.
+ */
+export function evaluarPublicacionCargaSinMandato(params = {}) {
+  try {
+    const { tieneMandato, perfilEmpresaCompleto, pol = '', pod = '', cargoQty = 0 } = params;
+
+    // Si ambos son true, no dispara nada
+    if (tieneMandato === true && perfilEmpresaCompleto === true) {
+      return null;
+    }
+
+    // Control anti-spam de 15 segundos
+    const now = Date.now();
+    if ((now - lastMandateAlertTimestamp) < MANDATE_COOLDOWN_MS) {
+      return null;
+    }
+
+    lastMandateAlertTimestamp = now;
+
+    // Desbloqueo de audio dentro del gesto del usuario
+    desbloquearAudioProactivoMadre();
+
+    const payload = {
+      tieneMandato: Boolean(tieneMandato),
+      perfilEmpresaCompleto: Boolean(perfilEmpresaCompleto),
+      pol: String(pol || '').trim(),
+      pod: String(pod || '').trim(),
+      cargoQty: Number(cargoQty) || 0
+    };
+
+    lanzarAlertaProactivaMadre("publicacion_sin_mandato", payload).catch(() => {});
+
+    return {
+      evento_proactivo: "publicacion_sin_mandato",
+      parametros: payload
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+export function resetRadarForTests() {
+  detenerRadarComercialMadre({ resetSince: true });
+  notifiedEventIds.clear();
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem('madre_notified_event_ids');
+    }
+  } catch (_) {}
+}
+
+export function resetMandateCooldownForTests() {
+  lastMandateAlertTimestamp = 0;
+}
+
 // Exponer en window para integración con cualquier módulo
 if (typeof window !== 'undefined') {
   window.desbloquearAudioProactivoMadre = desbloquearAudioProactivoMadre;
@@ -607,4 +1152,43 @@ if (typeof window !== 'undefined') {
   window.mostrarAvisoCabeceraMadre = mostrarAvisoCabeceraMadre;
   window.ocultarAvisoCabeceraMadre = ocultarAvisoCabeceraMadre;
   window.reproducirVozProactivaMadre = reproducirVozProactivaMadre;
+  window.iniciarRadarComercialMadre = iniciarRadarComercialMadre;
+  window.detenerRadarComercialMadre = detenerRadarComercialMadre;
+  window.evaluarPublicacionCargaSinMandato = evaluarPublicacionCargaSinMandato;
+  window.ejecutarCicloRadarMadre = ejecutarCicloRadarMadre;
+  window.seleccionarEventoGanadorMadre = seleccionarEventoGanadorMadre;
+  window.obtenerSesionRolActivo = obtenerSesionRolActivo;
+  window.obtenerExpedienteRefsActivos = obtenerExpedienteRefsActivos;
+  window.obtenerCargoIdsActivos = obtenerCargoIdsActivos;
+  window.resetRadarForTests = resetRadarForTests;
+  window.resetMandateCooldownForTests = resetMandateCooldownForTests;
+  window.__notifiedMadreEventIds = notifiedEventIds;
+}
+
+// Auto-inicio en navegador respetando visibilityState y desbloqueo de audio en primer clic
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  try {
+    if (typeof document.addEventListener === 'function') {
+      // Desbloqueo ligero de audio en el primer clic/toque global para permitir voz proactiva
+      document.addEventListener('pointerdown', () => {
+        try {
+          desbloquearAudioProactivoMadre();
+        } catch (_) {}
+      }, { once: true, passive: true });
+
+      document.addEventListener('visibilitychange', () => {
+        try {
+          if (document.visibilityState === 'visible') {
+            iniciarRadarComercialMadre();
+          } else {
+            detenerRadarComercialMadre();
+          }
+        } catch (_) {}
+      });
+    }
+
+    if (document.visibilityState === 'visible') {
+      iniciarRadarComercialMadre();
+    }
+  } catch (_) {}
 }
