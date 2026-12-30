@@ -76,14 +76,23 @@ export default function DashboardExecutive({ contractData }) {
   const loadError = contractData?.loadError || '';
   const [sofEvents, setSofEvents] = useState([]);
 
+  // Initial fallback from sessionStorage if available
+  let sessionContract = null;
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const raw = sessionStorage.getItem('seacharter:active-tracking-contract');
+      if (raw) sessionContract = JSON.parse(raw);
+    }
+  } catch (_) {}
+
   // Formulario editable para parámetros operativos clave en vivo
   const [operationalForm, setOperationalForm] = useState({
-    pol: rawVoyage?.loadPort || '',
-    pod: rawVoyage?.dischargePort || '',
-    laydaysStartAt: rawVoyage?.laydaysStartAt ? String(rawVoyage.laydaysStartAt).slice(0, 10) : '',
-    cancellingAt: rawVoyage?.cancellingAt ? String(rawVoyage.cancellingAt).slice(0, 10) : '',
-    cargoQty: rawVoyage?.cargoQty != null ? String(rawVoyage.cargoQty) : '',
-    cargoType: rawVoyage?.cargoType || 'Granel / General Cargo',
+    pol: rawVoyage?.loadPort || contractData?.pol?.name || contractData?.contract?.polName || contractData?.contract?.pol?.name || selectedVessel?.loadPort || selectedVessel?.pol || sessionContract?.contract?.polName || sessionContract?.contract?.pol?.name || '',
+    pod: rawVoyage?.dischargePort || contractData?.pod?.name || contractData?.contract?.podName || contractData?.contract?.pod?.name || selectedVessel?.dischargePort || selectedVessel?.pod || sessionContract?.contract?.podName || sessionContract?.contract?.pod?.name || '',
+    laydaysStartAt: rawVoyage?.laydaysStartAt ? String(rawVoyage.laydaysStartAt).slice(0, 10) : (sessionContract?.contract?.laydaysStartAt ? String(sessionContract.contract.laydaysStartAt).slice(0, 10) : ''),
+    cancellingAt: rawVoyage?.cancellingAt ? String(rawVoyage.cancellingAt).slice(0, 10) : (sessionContract?.contract?.cancellingAt ? String(sessionContract.contract.cancellingAt).slice(0, 10) : ''),
+    cargoQty: rawVoyage?.cargoQty != null ? String(rawVoyage.cargoQty) : (contractData?.cargo?.quantity ? String(contractData.cargo.quantity).replace(/[^\d.]/g, '') : (contractData?.contract?.cargoQuantityMt != null ? String(contractData.contract.cargoQuantityMt) : (contractData?.contract?.cargoQtyMt != null ? String(contractData.contract.cargoQtyMt) : (selectedVessel?.cargoQty != null ? String(selectedVessel.cargoQty) : (sessionContract?.contract?.cargoQuantityMt != null ? String(sessionContract.contract.cargoQuantityMt) : ''))))),
+    cargoType: rawVoyage?.cargoType || contractData?.cargo?.description || contractData?.contract?.cargoName || contractData?.contract?.cargoType || selectedVessel?.cargoType || sessionContract?.contract?.cargoName || 'Granel / General Cargo',
     loadingRateMtDay: rawVoyage?.loadingRateMtDay != null ? String(rawVoyage.loadingRateMtDay) : '',
     dischargeRateMtDay: rawVoyage?.dischargeRateMtDay != null ? String(rawVoyage.dischargeRateMtDay) : '',
     demurrageUsd: rawVoyage?.demurrageUsd != null ? String(rawVoyage.demurrageUsd) : (contractData?.laytime?.demurrageRateUSD != null ? String(contractData.laytime.demurrageRateUSD) : ''),
@@ -93,22 +102,42 @@ export default function DashboardExecutive({ contractData }) {
   const [saveSuccessMsg, setSaveSuccessMsg] = useState('');
   const [saveErrorMsg, setSaveErrorMsg] = useState('');
 
-  // Sincronizar campos cuando cambien los datos de viaje recibidos desde Neon
+  // Sincronizar campos cuando cambien los datos de viaje recibidos desde Neon o contractData
   useEffect(() => {
-    if (rawVoyage) {
+    if (rawVoyage || contractData) {
       setOperationalForm((prev) => ({
-        pol: prev.pol || rawVoyage.loadPort || '',
-        pod: prev.pod || rawVoyage.dischargePort || '',
-        laydaysStartAt: prev.laydaysStartAt || (rawVoyage.laydaysStartAt ? String(rawVoyage.laydaysStartAt).slice(0, 10) : ''),
-        cancellingAt: prev.cancellingAt || (rawVoyage.cancellingAt ? String(rawVoyage.cancellingAt).slice(0, 10) : ''),
-        cargoQty: prev.cargoQty !== '' ? prev.cargoQty : (rawVoyage.cargoQty != null ? String(rawVoyage.cargoQty) : ''),
-        cargoType: prev.cargoType && prev.cargoType !== 'Granel / General Cargo' ? prev.cargoType : (rawVoyage.cargoType || 'Granel / General Cargo'),
-        loadingRateMtDay: prev.loadingRateMtDay !== '' ? prev.loadingRateMtDay : (rawVoyage.loadingRateMtDay != null ? String(rawVoyage.loadingRateMtDay) : ''),
-        dischargeRateMtDay: prev.dischargeRateMtDay !== '' ? prev.dischargeRateMtDay : (rawVoyage.dischargeRateMtDay != null ? String(rawVoyage.dischargeRateMtDay) : ''),
-        demurrageUsd: prev.demurrageUsd !== '' ? prev.demurrageUsd : (rawVoyage.demurrageUsd != null ? String(rawVoyage.demurrageUsd) : ''),
+        pol: prev.pol || rawVoyage?.loadPort || contractData?.pol?.name || contractData?.contract?.polName || contractData?.contract?.pol?.name || selectedVessel?.loadPort || selectedVessel?.pol || '',
+        pod: prev.pod || rawVoyage?.dischargePort || contractData?.pod?.name || contractData?.contract?.podName || contractData?.contract?.pod?.name || selectedVessel?.dischargePort || selectedVessel?.pod || '',
+        laydaysStartAt: prev.laydaysStartAt || (rawVoyage?.laydaysStartAt ? String(rawVoyage.laydaysStartAt).slice(0, 10) : ''),
+        cancellingAt: prev.cancellingAt || (rawVoyage?.cancellingAt ? String(rawVoyage.cancellingAt).slice(0, 10) : ''),
+        cargoQty: prev.cargoQty !== '' ? prev.cargoQty : (rawVoyage?.cargoQty != null ? String(rawVoyage.cargoQty) : (contractData?.cargo?.quantity ? String(contractData.cargo.quantity).replace(/[^\d.]/g, '') : (contractData?.contract?.cargoQuantityMt != null ? String(contractData.contract.cargoQuantityMt) : (contractData?.contract?.cargoQtyMt != null ? String(contractData.contract.cargoQtyMt) : (selectedVessel?.cargoQty != null ? String(selectedVessel.cargoQty) : ''))))),
+        cargoType: prev.cargoType && prev.cargoType !== 'Granel / General Cargo' ? prev.cargoType : (rawVoyage?.cargoType || contractData?.cargo?.description || contractData?.contract?.cargoName || contractData?.contract?.cargoType || selectedVessel?.cargoType || 'Granel / General Cargo'),
+        loadingRateMtDay: prev.loadingRateMtDay !== '' ? prev.loadingRateMtDay : (rawVoyage?.loadingRateMtDay != null ? String(rawVoyage.loadingRateMtDay) : ''),
+        dischargeRateMtDay: prev.dischargeRateMtDay !== '' ? prev.dischargeRateMtDay : (rawVoyage?.dischargeRateMtDay != null ? String(rawVoyage.dischargeRateMtDay) : ''),
+        demurrageUsd: prev.demurrageUsd !== '' ? prev.demurrageUsd : (rawVoyage?.demurrageUsd != null ? String(rawVoyage.demurrageUsd) : ''),
       }));
     }
-  }, [rawVoyage?.reference, rawVoyage?.imo, rawVoyage?.updatedAt]);
+  }, [rawVoyage?.reference, rawVoyage?.imo, rawVoyage?.updatedAt, contractData?.reference, contractData?.pol?.name, contractData?.pod?.name]);
+
+  // Escuchar evento personalizado de hidratación de contrato
+  useEffect(() => {
+    const handleContractEvent = (e) => {
+      const payload = e?.detail?.contract || e?.detail;
+      if (payload) {
+        setOperationalForm((prev) => ({
+          ...prev,
+          pol: prev.pol || payload.polName || payload.pol?.name || payload.loadPort || '',
+          pod: prev.pod || payload.podName || payload.pod?.name || payload.dischargePort || '',
+          cargoQty: prev.cargoQty !== '' ? prev.cargoQty : (payload.cargoQuantityMt != null ? String(payload.cargoQuantityMt) : (payload.cargoQty != null ? String(payload.cargoQty) : '')),
+          cargoType: prev.cargoType && prev.cargoType !== 'Granel / General Cargo' ? prev.cargoType : (payload.cargoName || payload.cargoType || 'Granel / General Cargo'),
+        }));
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('seacharter:load-tracking-contract', handleContractEvent);
+      return () => window.removeEventListener('seacharter:load-tracking-contract', handleContractEvent);
+    }
+  }, []);
 
   if (isLoading) return <DashboardLoading />;
 

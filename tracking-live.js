@@ -223,13 +223,13 @@ function getExecutiveContractData() {
     const selectedVessel = trackingState.selectedVessel || null;
     const pol = contract.pol || {};
     const pod = contract.pod || {};
-    const loadPort = pol.name || pol.id || (typeof activeVoyage.loadPort === 'object' ? activeVoyage.loadPort?.name : activeVoyage.loadPort) || '';
-    const dischargePort = pod.name || pod.id || (typeof activeVoyage.dischargePort === 'object' ? activeVoyage.dischargePort?.name : activeVoyage.dischargePort) || '';
+    const loadPort = pol.name || pol.id || contract.polName || selectedVessel?.loadPort || selectedVessel?.pol || (typeof activeVoyage.loadPort === 'object' ? activeVoyage.loadPort?.name : activeVoyage.loadPort) || '';
+    const dischargePort = pod.name || pod.id || contract.podName || selectedVessel?.dischargePort || selectedVessel?.pod || (typeof activeVoyage.dischargePort === 'object' ? activeVoyage.dischargePort?.name : activeVoyage.dischargePort) || '';
     const vesselName = contract.vesselName || activeVoyage.vesselName || selectedVessel?.name || selectedVessel?.vesselName || trackingState.basicVessel?.name || '';
     const vesselImo = contract.vesselImo || activeVoyage.imo || selectedVessel?.imo || selectedVessel?.imoNumber || trackingState.basicVessel?.imo || '';
     const vesselMmsi = contract.vesselMmsi || activeVoyage.mmsi || selectedVessel?.mmsi || trackingState.basicVessel?.mmsi || '';
-    const cargoType = contract.cargoName || activeVoyage.cargoType || '';
-    const cargoQty = Number.isFinite(Number(contract.cargoQuantityMt)) ? Number(contract.cargoQuantityMt) : activeVoyage.cargoQty;
+    const cargoType = contract.cargoName || selectedVessel?.cargoType || activeVoyage.cargoType || '';
+    const cargoQty = Number.isFinite(Number(contract.cargoQuantityMt)) ? Number(contract.cargoQuantityMt) : (selectedVessel?.cargoQty != null ? selectedVessel.cargoQty : activeVoyage.cargoQty);
     const operationalPhase = live.status || activeVoyage.operationalPhase || '';
     const routeProgressPct = Number.isFinite(Number(live.progressPct)) ? Number(live.progressPct) : (activeVoyage.routeProgressPct || 0);
     const liveRemainingDistanceNm = Number(live.remainingDistanceNm);
@@ -2279,7 +2279,33 @@ async function openTrackingVesselOperativa(vesselIdentity) {
         speed: vesselIdentity.speed != null ? Number(vesselIdentity.speed) : null,
         heading: vesselIdentity.heading != null ? Number(vesselIdentity.heading) : null,
         lastSeenAt: vesselIdentity.lastSeenAt || null,
+        loadPort: vesselIdentity.loadPort || vesselIdentity.pol || '',
+        dischargePort: vesselIdentity.dischargePort || vesselIdentity.pod || '',
+        cargoQty: vesselIdentity.cargoQty || vesselIdentity.cargoQuantityMt || null,
+        cargoType: vesselIdentity.cargoType || '',
     };
+
+    let sessionContractPayload = null;
+    try {
+        if (typeof sessionStorage !== 'undefined') {
+            const raw = sessionStorage.getItem('seacharter:active-tracking-contract');
+            if (raw) sessionContractPayload = JSON.parse(raw);
+        }
+    } catch (_) {}
+
+    if (vesselIdentity.loadPort || vesselIdentity.dischargePort || sessionContractPayload) {
+        trackingState.data = trackingState.data || {};
+        trackingState.data.contract = trackingState.data.contract || {};
+        if (vesselIdentity.loadPort) trackingState.data.contract.polName = vesselIdentity.loadPort;
+        if (vesselIdentity.dischargePort) trackingState.data.contract.podName = vesselIdentity.dischargePort;
+        if (vesselIdentity.cargoQty) trackingState.data.contract.cargoQuantityMt = vesselIdentity.cargoQty;
+        if (vesselIdentity.cargoType) trackingState.data.contract.cargoName = vesselIdentity.cargoType;
+        if (sessionContractPayload?.contract) {
+            trackingState.data.contract = { ...sessionContractPayload.contract, ...trackingState.data.contract };
+        }
+        if (trackingState.data.contract.polName) setInputPort('pol', trackingState.data.contract.polName);
+        if (trackingState.data.contract.podName) setInputPort('pod', trackingState.data.contract.podName);
+    }
 
     trackingState.basicVessel = {
         name: vesselName,

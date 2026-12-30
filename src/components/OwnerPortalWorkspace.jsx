@@ -28,6 +28,7 @@ import {
 import { printCleanGenconDocument, downloadCpDraftEmlOrPdf, stabilizeGenconHtml } from '../utils/genconPrintHelper.mjs';
 import { buildSanitizedMandateProof, isDefinitiveRecapFinalized } from '../utils/mandateProofZeroLeak.mjs';
 import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
+import { buildNegotiationChecklist } from '../utils/negotiationChecklist.mjs';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
@@ -727,6 +728,285 @@ function jumpToEstimator(targetElementId) {
 
 export { formatFleetOpenDate };
 
+/**
+ * Auto-selección inteligente de pestaña inicial en el detalle de expediente del Portal Armador:
+ * - Si el expediente está FIXED, ON_SUBS, CP_FINAL_ISSUED, CP_SENT_FOR_VERIFICATION, RECAP_SENT_TO_OWNER o aceptado -> 'recap_cp'
+ * - Si tiene PDAs nuevas compartidas pendientes de revisar y aún no está en Recap -> 'pdas_vetting'
+ * - En el resto de casos (nueva consulta / pendiente de cotizar) -> 'quote'
+ *
+ * @param {Object|null} inquiry
+ * @param {Object|null} workflow
+ * @returns {'recap_cp' | 'pdas_vetting' | 'quote'}
+ */
+export function computeInitialOwnerInquiryTab(inquiry, workflow) {
+  if (!inquiry && !workflow) return 'quote';
+
+  const stage = String(workflow?.workflow_stage || workflow?.stage || '').trim().toUpperCase();
+  const status = String(inquiry?.status || '').trim().toUpperCase();
+  const chartererResp = String(inquiry?.chartererResponseStatus || inquiry?.charterer_response_status || '').trim().toUpperCase();
+
+  const isFixedOrRecap =
+    status === 'FIXED' ||
+    status === 'ON_SUBS' ||
+    status === 'CP_FINAL_ISSUED' ||
+    status === 'CP_SENT_FOR_VERIFICATION' ||
+    status === 'RECAP_SENT_TO_OWNER' ||
+    status === 'SENT_TO_OWNER_FOR_RECAP' ||
+    status === 'ACCEPTED' ||
+    status === 'ACCEPTED_BY_CHARTERER' ||
+    status === 'ACCEPTED_PENDING_OWNER' ||
+    status === 'CONTACT_UNLOCKED' ||
+    stage === 'FIXED' ||
+    stage === 'ON_SUBS' ||
+    stage === 'CP_FINAL_ISSUED' ||
+    stage === 'CP_SENT_FOR_VERIFICATION' ||
+    stage === 'RECAP_SENT_TO_OWNER' ||
+    stage === 'SENT_TO_OWNER_FOR_RECAP' ||
+    Boolean(workflow?.is_fixed) ||
+    Boolean(inquiry?.acceptedByChartererAt) ||
+    Boolean(inquiry?.contactUnlockedAt) ||
+    chartererResp === 'ACCEPTED_PENDING_OWNER' ||
+    chartererResp === 'CONTACT_UNLOCKED';
+
+  if (isFixedOrRecap) {
+    return 'recap_cp';
+  }
+
+  const hasPdas =
+    Boolean(inquiry?.hasSharedPdas) ||
+    Boolean(inquiry?.pendingPdaReview) ||
+    (Array.isArray(inquiry?.sharedPdas) && inquiry.sharedPdas.length > 0) ||
+    (Array.isArray(inquiry?.shared_pdas) && inquiry.shared_pdas.length > 0) ||
+    Boolean(workflow?.has_shared_pdas) ||
+    Boolean(workflow?.has_pdas);
+
+  if (hasPdas) {
+    return 'pdas_vetting';
+  }
+
+  return 'quote';
+}
+
+/**
+ * Resuelve y cruza datos reales de contratos FIXED para Estimador & Viajes e Historial de Recaps:
+ * Prioriza el buque nominado real de la C/P y resuelve el IMO desde fleet si es necesario.
+ *
+ * @param {Object} entry - Workflow, recap o consulta comercial
+ * @param {Array} [inquiries=[]] - Lista de consultas para cruce de datos
+ * @param {Array} [fleet=[]] - Flota del armador para resolver IMO por nombre
+ * @returns {Object|null} Objeto normalizado de contrato/viaje
+ */
+export function resolveFixedVoyageEntry(entry, inquiries = [], fleet = []) {
+  if (!entry) return null;
+
+  const cpJson = entry.charter_party_json || {};
+  const recapJson = entry.recap_json || {};
+  const nominationJson = entry.owner_nomination_json || {};
+
+  const ref = String(
+    entry.charter_party_number ||
+    cpJson.charter_party_number ||
+    cpJson.editorState?.ref ||
+    recapJson.recap_reference ||
+    entry.contract_reference ||
+    entry.contract_ref ||
+    entry.fixture_reference ||
+    entry.reference ||
+    (entry.id ? `CP-${String(entry.id).slice(-6).toUpperCase()}` : '')
+  ).trim();
+
+  if (!ref) return null;
+
+  const linkedInqId = entry.inquiry_id || entry.inquiryId || entry.id;
+  const linkedFixId = entry.broker_fixture_id || entry.brokerFixtureId || entry.fixture_id;
+  const linkedInq =
+    (inquiries || []).find((i) => String(i.id) === String(linkedInqId)) ||
+    (linkedFixId ? (inquiries || []).find((i) => String(i.brokerFixtureId || i.broker_fixture_id || i.fixture_id) === String(linkedFixId)) : null) ||
+    null;
+
+  const cleanFirstLine = (val) => {
+    if (!val) return '';
+    if (typeof val !== 'string') return String(val).trim();
+    const first = val.split('\n').map((s) => s.trim()).find(Boolean) || '';
+    return first.trim();
+  };
+
+  const cleanVesselName = (val) => {
+    const raw = cleanFirstLine(val);
+    if (!raw) return '';
+    const norm = raw.replace(/^M\/V\s+/i, '').trim().toUpperCase();
+    if (norm === 'TBN' || norm === 'BUQUE TBN' || norm === 'VESSEL TBN' || norm === 'T.B.N.' || norm === 'T B N') {
+      return '';
+    }
+    return raw;
+  };
+
+  const extractImoFromText = (val) => {
+    if (!val) return '';
+    if (typeof val === 'number') return String(val);
+    const m = String(val).match(/\b(?:IMO\s*[:#-]?\s*)?(\d{7})\b/i);
+    return m ? m[1] : '';
+  };
+
+  const extractVesselFromRenderedHtml = (html) => {
+    if (!html || typeof html !== 'string') return '';
+    const m = html.match(/(?:5\.\s*Vessel['’]s\s*name|Box\s*5)[^<]*<\/t[dh]>\s*<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/i)
+      || html.match(/(?:5\.\s*Vessel['’]s\s*name|Box\s*5)[\s\S]*?<div[^>]*>([\s\S]*?)<\/div>/i);
+    if (m && m[1]) {
+      const stripped = m[1].replace(/<[^>]+>/g, ' ').trim();
+      return cleanFirstLine(stripped);
+    }
+    return '';
+  };
+
+  // 1. Prioridad estricta al buque real de la Charter Party GENCON / Nominación del armador
+  const rawVesselName =
+    cleanVesselName(cpJson.boxes?.vessel_name) ||
+    cleanVesselName(cpJson.boxes?.box5) ||
+    cleanVesselName(cpJson.editorState?.boxes?.box5) ||
+    cleanVesselName(cpJson.editorState?.fields?.vessel_name) ||
+    cleanVesselName(cpJson.vessel_name) ||
+    cleanVesselName(cpJson.editorState?.vesselName) ||
+    cleanVesselName(nominationJson.vessel_name) ||
+    cleanVesselName(entry.owner_nomination_json?.vessel_name) ||
+    cleanVesselName(entry.owner_vessel_name) ||
+    cleanVesselName(entry.nominated_vessel_name) ||
+    cleanVesselName(entry.vessel_name) ||
+    cleanVesselName(extractVesselFromRenderedHtml(cpJson.editorState?.renderedHtml || cpJson.renderedHtml || entry.cp_document_text)) ||
+    cleanVesselName(recapJson.nominated_vessel_name) ||
+    cleanVesselName(recapJson.vessel_name) ||
+    cleanVesselName(entry.vessel?.name) ||
+    cleanVesselName(entry.vessel?.vesselName) ||
+    // 2. Fallback secundario: buque de la consulta previa (solo si no hay nominación ni C/P)
+    cleanVesselName(linkedInq?.quotedVesselName) ||
+    cleanVesselName(linkedInq?.selectedVesselName) ||
+    cleanVesselName(linkedInq?.vesselName) ||
+    cleanVesselName(linkedInq?.vessel?.vesselName) ||
+    cleanVesselName(linkedInq?.vessel?.name) ||
+    '';
+
+  const vesselName = rawVesselName || 'M/V TBN';
+
+  // 1. IMO desde la Charter Party o nominación del armador
+  let imoNumber =
+    entry.vessel_imo ||
+    entry.imo_number ||
+    entry.imo ||
+    nominationJson.vessel_imo ||
+    nominationJson.imo_number ||
+    nominationJson.imo ||
+    cpJson.boxes?.vessel_imo ||
+    cpJson.boxes?.imo ||
+    cpJson.editorState?.fields?.vessel_imo ||
+    cpJson.vessel_imo ||
+    cpJson.editorState?.vesselImo ||
+    recapJson.vessel_imo ||
+    recapJson.imo_number ||
+    entry.vessel?.imoNumber ||
+    entry.vessel?.imo ||
+    extractImoFromText(cpJson.boxes?.box5 || cpJson.editorState?.boxes?.box5) ||
+    extractImoFromText(cpJson.editorState?.renderedHtml || cpJson.renderedHtml || entry.cp_document_text) ||
+    '';
+
+  // 2. Si no hay IMO directo en C/P/nominación, buscar coincidencia por nombre en fleet
+  if (!imoNumber && vesselName && vesselName !== 'M/V TBN' && Array.isArray(fleet) && fleet.length > 0) {
+    const cleanVName = vesselName.replace(/^M\/V\s+/i, '').toLowerCase().trim();
+    const matchedFleetVessel = fleet.find((v) => {
+      const fName = String(v.vesselName || v.name || '').replace(/^M\/V\s+/i, '').toLowerCase().trim();
+      return fName && (fName === cleanVName || fName.includes(cleanVName) || cleanVName.includes(fName));
+    });
+    if (matchedFleetVessel) {
+      imoNumber = matchedFleetVessel.imoNumber || matchedFleetVessel.imo || '';
+    }
+  }
+
+  // 3. Fallback a la consulta vinculada solo si el buque coincide o no hubo nominación específica
+  if (!imoNumber && linkedInq) {
+    const inqVName = cleanFirstLine(linkedInq.vesselName || linkedInq.vessel?.vesselName || linkedInq.vessel?.name);
+    const cleanInqName = inqVName.replace(/^M\/V\s+/i, '').toLowerCase().trim();
+    const cleanVName = vesselName.replace(/^M\/V\s+/i, '').toLowerCase().trim();
+    if (!vesselName || vesselName === 'M/V TBN' || !cleanInqName || cleanInqName === cleanVName) {
+      imoNumber =
+        linkedInq.quotedVesselImo ||
+        linkedInq.selectedVesselImo ||
+        linkedInq.imoNumber ||
+        linkedInq.vessel?.imoNumber ||
+        linkedInq.vessel?.imo ||
+        '';
+    }
+  }
+
+  imoNumber = imoNumber ? String(imoNumber) : 'N/D';
+
+  const polName =
+    entry.load_port ||
+    entry.pol_name ||
+    entry.polName ||
+    cpJson.boxes?.load_port ||
+    cpJson.boxes?.box10 ||
+    cpJson.load_port ||
+    cpJson.editorState?.polName ||
+    recapJson.load_port ||
+    linkedInq?.polName ||
+    linkedInq?.load_port ||
+    'POL';
+
+  const podName =
+    entry.discharge_port ||
+    entry.pod_name ||
+    entry.podName ||
+    cpJson.boxes?.discharge_port ||
+    cpJson.boxes?.box11 ||
+    cpJson.discharge_port ||
+    cpJson.editorState?.podName ||
+    recapJson.discharge_port ||
+    linkedInq?.podName ||
+    linkedInq?.discharge_port ||
+    'POD';
+
+  const cargoName =
+    entry.cargo_type ||
+    entry.cargo_name ||
+    entry.cargoProduct ||
+    cpJson.boxes?.cargo_type ||
+    cpJson.boxes?.box7 ||
+    cpJson.cargo_type ||
+    cpJson.editorState?.cargoProduct ||
+    recapJson.cargo_type ||
+    linkedInq?.cargoProduct ||
+    linkedInq?.cargo_type ||
+    'Carga General';
+
+  const cargoQty = Number(
+    entry.quantity_mt ||
+    entry.cargo_quantity_mt ||
+    entry.cargoQtyMt ||
+    cpJson.boxes?.quantity_mt ||
+    cpJson.quantity_mt ||
+    cpJson.editorState?.cargoQtyMt ||
+    recapJson.quantity_mt ||
+    linkedInq?.cargoQtyMt ||
+    linkedInq?.quantity_mt ||
+    0
+  );
+
+  return {
+    id: entry.id || `voy-${ref.toUpperCase()}`,
+    contract_ref: entry.charter_party_number || cpJson.charter_party_number || entry.contract_reference || entry.contract_ref || entry.fixture_reference || entry.reference || ref,
+    vessel_name: vesselName,
+    imo_number: imoNumber,
+    pol_name: polName,
+    pod_name: podName,
+    cargo_name: cargoName,
+    cargo_quantity_mt: cargoQty,
+    route_progress_pct: entry.route_progress_pct != null ? Number(entry.route_progress_pct) : 100,
+    demurrage_usd: Number(entry.demurrage_usd || cpJson.demurrage_rate_usd || recapJson.demurrage_rate_usd || 0),
+    inquiry_id: entry.inquiry_id || entry.inquiryId || (entry.status ? entry.id : linkedInq?.id || null),
+    workflow: entry.workflow_stage ? entry : null,
+    is_fixed_contract: true,
+  };
+}
+
 export function OwnerPortalWorkspace() {
   const { lang } = useCommercialPortalLang();
   // Diccionario unificado estático: tPortal traduce a EN si lang === 'en', y preserva ES base para español y lenguajes secundarios.
@@ -842,6 +1122,20 @@ export function OwnerPortalWorkspace() {
       } else if (fleetAisFilter === 'ANCHORED_MOORED') {
         const op = v.aisIntelligence?.operationalState;
         if (op !== 'ANCHORED' && op !== 'MOORED') return false;
+      } else if (fleetAisFilter === 'UNDERWAY') {
+        const op = v.aisIntelligence?.operationalState;
+        const spd = Number(v.aisIntelligence?.speedKts || v.speed || 0);
+        if (op !== 'UNDERWAY' && spd <= 0.5) return false;
+      } else if (fleetAisFilter === 'IN_PORT') {
+        const op = v.aisIntelligence?.operationalState;
+        if (op !== 'MOORED' && op !== 'IN_PORT' && op !== 'BERTHED') return false;
+      } else if (fleetAisFilter === 'ANCHORED') {
+        const op = v.aisIntelligence?.operationalState;
+        if (op !== 'ANCHORED') return false;
+      } else if (fleetAisFilter === 'NO_SIGNAL') {
+        if (v.aisIntelligence && (v.aisIntelligence?.isRealtime || v.aisIntelligence?.lastUpdatedMs)) {
+          if (!v.aisIntelligence?.isStale && v.aisIntelligence?.status !== 'LOST') return false;
+        }
       }
 
       // 3. Search query
@@ -883,8 +1177,162 @@ export function OwnerPortalWorkspace() {
   const [actionInProgressId, setActionInProgressId] = useState(null);
   const [copiedChartererId, setCopiedChartererId] = useState(null);
 
+  // Detalle de Expediente: Acordeón de checklist y 3 pestañas clicables
+  const [ownerInquiryActiveTab, setOwnerInquiryActiveTab] = useState('quote');
+  const [isOwnerChecklistExpanded, setIsOwnerChecklistExpanded] = useState(false);
+
   // State: Circuito Cerrado Fixture Recap & Charter Party
   const [ownerWorkflowsMap, setOwnerWorkflowsMap] = useState({});
+
+  // Auto-selección inteligente de pestaña y reseteo de acordeón al abrir un expediente
+  useEffect(() => {
+    if (selectedInquiry) {
+      const currentWf = ownerWorkflowsMap[selectedInquiry.id];
+      setOwnerInquiryActiveTab(computeInitialOwnerInquiryTab(selectedInquiry, currentWf));
+      setIsOwnerChecklistExpanded(false);
+    }
+  }, [selectedInquiry?.id]);
+
+  // Sincronización reactiva de viajes y contratos activos (incluyendo contratos FIXED y CP_FINAL_ISSUED)
+  const mergedVoyages = useMemo(() => {
+    const list = Array.isArray(voyages) ? [...voyages] : [];
+    const seenRefs = new Set(list.map((v) => String(v.contract_ref || v.fixture_id || v.id || '').trim().toUpperCase()));
+
+    const addFixedEntry = (entry) => {
+      if (!entry) return;
+      const voy = resolveFixedVoyageEntry(entry, inquiries, fleet);
+      if (!voy || !voy.contract_ref) return;
+      const cleanRef = voy.contract_ref.trim().toUpperCase();
+      if (seenRefs.has(cleanRef)) return;
+      seenRefs.add(cleanRef);
+
+      if (!voy.workflow && voy.inquiry_id) {
+        voy.workflow = ownerWorkflowsMap?.[voy.inquiry_id] || null;
+      }
+      list.push(voy);
+    };
+
+    // 1. Workflows en estado FIXED o CP_FINAL_ISSUED
+    Object.values(ownerWorkflowsMap || {}).forEach((wf) => {
+      const stage = String(wf?.workflow_stage || '').toUpperCase();
+      if (stage === 'FIXED' || stage === 'CP_FINAL_ISSUED' || wf?.charter_party_number) {
+        addFixedEntry(wf);
+      }
+    });
+
+    // 2. Recaps del armador en estado FIXED o con C/P emitida
+    (ownerRecapsList || []).forEach((recap) => {
+      const stage = String(recap?.workflow_stage || recap?.status || '').toUpperCase();
+      if (stage === 'FIXED' || stage === 'CP_FINAL_ISSUED' || recap?.charter_party_number) {
+        addFixedEntry(recap);
+      }
+    });
+
+    // 3. Consultas en estado FIXED o con workflow vinculado FIXED
+    (inquiries || []).forEach((inq) => {
+      const st = String(inq?.status || '').toUpperCase();
+      const currentWf = ownerWorkflowsMap?.[inq.id];
+      const wfStage = String(currentWf?.workflow_stage || '').toUpperCase();
+      if (st === 'FIXED' || st === 'CP_FINAL_ISSUED' || wfStage === 'FIXED' || wfStage === 'CP_FINAL_ISSUED') {
+        addFixedEntry({
+          ...inq,
+          ...(currentWf || {}),
+          id: currentWf?.id || inq.id,
+          inquiry_id: inq.id,
+        });
+      }
+    });
+
+    return list;
+  }, [voyages, ownerWorkflowsMap, ownerRecapsList, inquiries, fleet]);
+
+  // Sincronización reactiva del Historial de Recaps con los expedientes formalizados
+  const mergedOwnerRecaps = useMemo(() => {
+    const list = Array.isArray(ownerRecapsList) ? [...ownerRecapsList] : [];
+    const seenRefs = new Set(list.map((r) => String(r.fixture_id || r.id || r.reference || r.charter_party_number || '').trim().toUpperCase()));
+
+    const addFixedRecap = (entry) => {
+      if (!entry) return;
+      const voyData = resolveFixedVoyageEntry(entry, inquiries, fleet) || {};
+      const ref = String(
+        entry.charter_party_number ||
+        entry.charter_party_json?.charter_party_number ||
+        entry.recap_json?.recap_reference ||
+        entry.contract_reference ||
+        entry.contract_ref ||
+        entry.fixture_reference ||
+        entry.reference ||
+        voyData.contract_ref ||
+        (entry.id ? `CP-${String(entry.id).slice(-6).toUpperCase()}` : '')
+      ).trim();
+      if (!ref || seenRefs.has(ref.toUpperCase())) return;
+      seenRefs.add(ref.toUpperCase());
+
+      const stage = String(entry.workflow_stage || entry.status || 'FIXED').toUpperCase();
+      const isFinal = stage === 'FIXED' || stage === 'CP_FINAL_ISSUED';
+
+      const linkedInq = (inquiries || []).find((i) => String(i.id) === String(entry.inquiry_id || entry.id || voyData.inquiry_id));
+
+      const rawFreight =
+        entry.freight_rate_usd != null && entry.freight_rate_usd !== '-' && entry.freight_rate_usd !== '' ? entry.freight_rate_usd :
+        entry.agreed_freight_usd != null ? entry.agreed_freight_usd :
+        entry.charter_party_json?.freight_rate_usd != null ? entry.charter_party_json?.freight_rate_usd :
+        entry.charter_party_json?.boxes?.freight_rate != null ? entry.charter_party_json?.boxes?.freight_rate :
+        entry.charter_party_json?.editorState?.fields?.freight_rate != null ? entry.charter_party_json?.editorState?.fields?.freight_rate :
+        entry.recap_json?.freight_rate_usd != null ? entry.recap_json?.freight_rate_usd :
+        linkedInq?.quotedFreightUsdMt != null ? linkedInq?.quotedFreightUsdMt :
+        linkedInq?.freightRateUsd != null ? linkedInq?.freightRateUsd :
+        linkedInq?.agreedFreightUsd != null ? linkedInq?.agreedFreightUsd :
+        null;
+
+      list.push({
+        id: entry.id || `recap-${ref.toUpperCase()}`,
+        fixture_id: ref,
+        reference: ref,
+        charter_party_number: entry.charter_party_number || ref,
+        mode: isFinal ? 'final' : 'on_subs',
+        status_label: isFinal ? 'FIXED' : 'ON SUBS',
+        load_port: voyData.pol_name || entry.load_port || entry.pol_name || 'POL',
+        discharge_port: voyData.pod_name || entry.discharge_port || entry.pod_name || 'POD',
+        vessel_name: voyData.vessel_name || entry.vessel_name || 'M/V TBN',
+        vessel_imo: voyData.imo_number !== 'N/D' ? voyData.imo_number : (entry.vessel_imo || ''),
+        cargo_type: voyData.cargo_name || entry.cargo_type || 'Carga General',
+        quantity_mt: voyData.cargo_quantity_mt || entry.quantity_mt || 0,
+        freight_rate_usd: rawFreight != null && rawFreight !== '-' && rawFreight !== '' ? rawFreight : null,
+        rate_basis: entry.rate_basis || 'USD/MT',
+        freight_terms: entry.freight_terms || entry.charter_party_json?.freight_terms || 'FIOST',
+        created_at: entry.created_at || entry.updated_at || new Date().toISOString(),
+        recap_text: entry.recap_text || entry.cp_document_text || (entry.charter_party_json?.editorState?.renderedHtml ? 'C/P formalizada y sellada en SeaCharter Core PRO.' : 'Expediente cerrado con Charter Party.'),
+        inquiry_id: voyData.inquiry_id || entry.inquiry_id || entry.id,
+        workflow: entry.workflow_stage ? entry : (ownerWorkflowsMap?.[entry.id] || null),
+      });
+    };
+
+    // 1. Workflows en estado FIXED, CP_FINAL_ISSUED o ON_SUBS
+    Object.values(ownerWorkflowsMap || {}).forEach((wf) => {
+      const stage = String(wf?.workflow_stage || '').toUpperCase();
+      if (stage === 'FIXED' || stage === 'CP_FINAL_ISSUED' || stage === 'ON_SUBS' || wf?.charter_party_number) {
+        addFixedRecap(wf);
+      }
+    });
+
+    // 2. Consultas en estado ON_SUBS, FIXED o CP_FINAL_ISSUED
+    (inquiries || []).forEach((inq) => {
+      const st = String(inq?.status || '').toUpperCase();
+      const currentWf = ownerWorkflowsMap?.[inq.id];
+      const wfStage = String(currentWf?.workflow_stage || '').toUpperCase();
+      if (st === 'FIXED' || st === 'CP_FINAL_ISSUED' || st === 'ON_SUBS' || wfStage === 'FIXED' || wfStage === 'CP_FINAL_ISSUED' || wfStage === 'ON_SUBS') {
+        addFixedRecap({
+          ...inq,
+          ...(currentWf || {}),
+          id: currentWf?.id || inq.id,
+          inquiry_id: inq.id,
+        });
+      }
+    });
+
+    return list;
+  }, [ownerRecapsList, ownerWorkflowsMap, inquiries, fleet]);
   const [nominateVesselModalOpen, setNominateVesselModalOpen] = useState(false);
   const [nominateFormData, setNominateFormData] = useState({
     vesselName: '',
@@ -2328,18 +2776,18 @@ export function OwnerPortalWorkspace() {
     }
   }, [isChartererBlocked, authRequired]);
 
-  // Sondeo silencioso ligero cada 45 segundos solo con pestaña visible, autenticado y en portal armador
+  // Sondeo silencioso ligero cada 25 segundos solo con pestaña visible, autenticado y en portal armador
   useEffect(() => {
     const pollInterval = setInterval(() => {
       const isUnauthLocked = typeof document !== 'undefined' && document.body?.classList?.contains('seacharter-unauth-locked');
-      const isHidden = typeof document !== 'undefined' && (document.hidden || document.visibilityState !== 'visible');
+      const isVisible = typeof document !== 'undefined' && !document.hidden && document.visibilityState === 'visible';
       const ownerSection = typeof document !== 'undefined' ? document.getElementById('view-owner') : null;
       const isOwnerViewActive = ownerSection ? (!ownerSection.classList.contains('hidden') && ownerSection.style.display !== 'none') : false;
 
-      if (!isUnauthLocked && !isHidden && isOwnerViewActive && !authBlockedRef.current && !authRequired) {
+      if (!isUnauthLocked && isVisible && isOwnerViewActive && !authBlockedRef.current && !authRequired) {
         reloadInquiriesSilently();
       }
-    }, 45000);
+    }, 25000);
 
     return () => {
       clearInterval(pollInterval);
@@ -2865,6 +3313,137 @@ export function OwnerPortalWorkspace() {
       if (typeof window.switchTab === 'function') {
         window.switchTab(actualTab === 'executive' ? 'estimator' : 'dossiers');
       }
+    }
+  };
+
+  // Helper para abrir Dashboard Ejecutivo & Plancha hidratando TrackingStore y transmitiendo el contrato
+  const handleOpenTrackingForVoyage = (voy, tab = 'executive') => {
+    if (!voy) return;
+    if (typeof window !== 'undefined') {
+      // 1. Buscar buque en fleet por IMO o por nombre normalizado
+      const cleanImo = String(voy.imo_number || '').replace(/\D/g, '');
+      const cleanVName = String(voy.vessel_name || '').replace(/^M\/V\s+/i, '').toLowerCase().trim();
+
+      const fleetVessel = (fleet || []).find((v) => {
+        const fImo = String(v.imoNumber || v.imo || v.imo_number || '').replace(/\D/g, '');
+        if (cleanImo && fImo && cleanImo === fImo) return true;
+        const fName = String(v.vesselName || v.name || '').replace(/^M\/V\s+/i, '').toLowerCase().trim();
+        return cleanVName && fName && (cleanVName === fName || cleanVName.includes(fName) || fName.includes(cleanVName));
+      });
+
+      const resolvedImo = fleetVessel?.imoNumber || fleetVessel?.imo || cleanImo || '';
+      const resolvedName = fleetVessel?.vesselName || fleetVessel?.name || voy.vessel_name || (resolvedImo ? `M/V IMO ${resolvedImo}` : 'M/V TBN');
+
+      // 2. Construir vesselIdentity y contractPayload estructurados
+      const vesselIdentity = {
+        imo: resolvedImo || null,
+        imoNumber: resolvedImo || null,
+        name: resolvedName,
+        vesselName: resolvedName,
+        vesselType: fleetVessel?.vesselType || fleetVessel?.type || 'Bulk Carrier',
+        dwt: fleetVessel?.dwt || null,
+        flag: fleetVessel?.flag || '',
+        mmsi: fleetVessel?.mmsi || null,
+        latitude: fleetVessel?.latitude != null ? Number(fleetVessel.latitude) : null,
+        longitude: fleetVessel?.longitude != null ? Number(fleetVessel.longitude) : null,
+        speed: fleetVessel?.speed != null ? Number(fleetVessel.speed) : null,
+        heading: fleetVessel?.heading != null ? Number(fleetVessel.heading) : null,
+        lastSeenAt: fleetVessel?.lastSeenAt || null,
+        openPort: fleetVessel?.openPort || voy.pol_name || '',
+        contractRef: voy.contract_ref,
+        statusCategory: fleetVessel?.statusCategory || 'EN_OPERATIVA',
+        loadPort: voy.pol_name || '',
+        pol: voy.pol_name || '',
+        dischargePort: voy.pod_name || '',
+        pod: voy.pod_name || '',
+        cargoQty: voy.cargo_quantity_mt || null,
+        cargoQuantityMt: voy.cargo_quantity_mt || null,
+        cargoType: voy.cargo_name || '',
+      };
+
+      const contractPayload = {
+        contract: {
+          reference: voy.contract_ref,
+          contractRef: voy.contract_ref,
+          vesselName: resolvedName,
+          vesselImo: resolvedImo || null,
+          polName: voy.pol_name || 'POL',
+          podName: voy.pod_name || 'POD',
+          pol: { name: voy.pol_name || 'POL', id: voy.pol_name || 'POL' },
+          pod: { name: voy.pod_name || 'POD', id: voy.pod_name || 'POD' },
+          cargoName: voy.cargo_name || 'Carga General',
+          cargoType: voy.cargo_name || 'Carga General',
+          cargoQuantityMt: voy.cargo_quantity_mt || 0,
+          cargoQtyMt: voy.cargo_quantity_mt || 0,
+          status: 'FIXED',
+        },
+        vessel: vesselIdentity,
+        live: {
+          status: 'EN_RUTA',
+          progressPct: voy.route_progress_pct != null ? Number(voy.route_progress_pct) : 50,
+        },
+      };
+
+      // 3. Persistir en session y localStorage
+      try {
+        sessionStorage.setItem('seacharter:active-tracking-contract', JSON.stringify(contractPayload));
+        if (voy.contract_ref) {
+          sessionStorage.setItem('active_contract_ref', voy.contract_ref);
+          localStorage.setItem('active_contract_ref', voy.contract_ref);
+        }
+      } catch (_) {}
+
+      // 4. Hidratar TrackingStore con setVessel y hydrateContract (o fallback setState)
+      if (window.TrackingStore?.getState) {
+        try {
+          const store = window.TrackingStore.getState();
+          if (typeof store.setVessel === 'function') {
+            store.setVessel(vesselIdentity);
+          }
+          if (typeof store.hydrateContract === 'function') {
+            store.hydrateContract(contractPayload);
+          }
+          if (typeof window.TrackingStore.setState === 'function') {
+            window.TrackingStore.setState({
+              vessel: vesselIdentity,
+              contractPayload,
+              referenceValidated: true,
+              validatedReference: voy.contract_ref,
+            });
+          }
+        } catch (_) {}
+      }
+
+      if (window.TrackingState) {
+        try {
+          window.TrackingState.selectedVessel = vesselIdentity;
+          window.TrackingState.basicVessel = vesselIdentity;
+          window.TrackingState.contractRef = voy.contract_ref;
+          window.TrackingState.data = contractPayload;
+        } catch (_) {}
+      }
+
+      if (window.trackingState) {
+        try {
+          window.trackingState.selectedVessel = vesselIdentity;
+          window.trackingState.contractRef = voy.contract_ref;
+          window.trackingState.data = contractPayload;
+        } catch (_) {}
+      }
+
+      try {
+        window.dispatchEvent(new CustomEvent('seacharter:load-tracking-contract', {
+          detail: contractPayload,
+        }));
+      } catch (_) {}
+
+      // 5. Navegación: si existe openTrackingVesselOperativa, invocarla directamente con la identidad
+      if (typeof window.openTrackingVesselOperativa === 'function') {
+        window.openTrackingVesselOperativa(vesselIdentity);
+        return;
+      }
+
+      navigateToTrackingVoyage(voy.contract_ref, tab);
     }
   };
 
@@ -4644,10 +5223,44 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     }
     if (isBlocked) return false;
     if (inquiryFilter !== 'ALL') {
-      if (inquiryFilter === 'QUOTED') {
-        return inq.status === 'QUOTED' || inq.status === 'QUOTED_BY_OWNER' || inq.status === 'QUOTED_TO_BROKER' || inq.chartererResponseStatus === 'QUOTED';
+      const st = inq.status;
+      const cr = inq.chartererResponseStatus || inq.charterer_response_status;
+      const currentWf = ownerWorkflowsMap[inq.id];
+      const wfStage = String(currentWf?.workflow_stage || '').toUpperCase();
+
+      if (inquiryFilter === 'PENDING') {
+        return st === 'PENDING' || cr === 'PENDING';
       }
-      return inq.status === inquiryFilter || inq.chartererResponseStatus === inquiryFilter;
+      if (inquiryFilter === 'NEGOTIATING') {
+        return (
+          st === 'QUOTED' ||
+          st === 'QUOTED_BY_OWNER' ||
+          st === 'QUOTED_TO_BROKER' ||
+          st === 'ACCEPTED_PENDING_OWNER' ||
+          st === 'COUNTER_OFFER' ||
+          st === 'ON_SUBS' ||
+          st === 'RECAP_SENT_TO_OWNER' ||
+          cr === 'ACCEPTED_PENDING_OWNER' ||
+          cr === 'COUNTER_OFFER' ||
+          wfStage === 'SENT_TO_OWNER_FOR_RECAP' ||
+          wfStage === 'CP_SENT_FOR_VERIFICATION' ||
+          wfStage === 'ON_SUBS'
+        );
+      }
+      if (inquiryFilter === 'FIXED') {
+        return (
+          st === 'FIXED' ||
+          st === 'CP_FINAL_ISSUED' ||
+          st === 'CONTACT_UNLOCKED' ||
+          cr === 'CONTACT_UNLOCKED' ||
+          wfStage === 'FIXED' ||
+          wfStage === 'CP_FINAL_ISSUED'
+        );
+      }
+      if (inquiryFilter === 'QUOTED') {
+        return st === 'QUOTED' || st === 'QUOTED_BY_OWNER' || st === 'QUOTED_TO_BROKER' || cr === 'QUOTED';
+      }
+      return st === inquiryFilter || cr === inquiryFilter;
     }
     return true;
   });
@@ -4656,6 +5269,8 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     const counts = {
       ALL: 0,
       PENDING: 0,
+      NEGOTIATING: 0,
+      FIXED: 0,
       QUOTED: 0,
       ACCEPTED_PENDING_OWNER: 0,
       COUNTER_OFFER: 0,
@@ -4679,6 +5294,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       counts.ALL += 1;
       const st = inq.status;
       const cr = inq.chartererResponseStatus || inq.charterer_response_status;
+      const currentWf = ownerWorkflowsMap[inq.id];
+      const wfStage = String(currentWf?.workflow_stage || '').toUpperCase();
+
       if (st === 'PENDING' || cr === 'PENDING') counts.PENDING += 1;
       if (st === 'QUOTED' || cr === 'QUOTED' || st === 'QUOTED_TO_BROKER' || st === 'QUOTED_BY_OWNER') counts.QUOTED += 1;
       if (st === 'ACCEPTED_PENDING_OWNER' || cr === 'ACCEPTED_PENDING_OWNER') counts.ACCEPTED_PENDING_OWNER += 1;
@@ -4686,9 +5304,39 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       if (st === 'CONTACT_UNLOCKED' || cr === 'CONTACT_UNLOCKED') counts.CONTACT_UNLOCKED += 1;
       if (st === 'DECLINED' || cr === 'DECLINED') counts.DECLINED += 1;
       if (st === 'REJECTED' || cr === 'REJECTED') counts.REJECTED += 1;
+
+      const isNegotiating =
+        st === 'QUOTED' ||
+        st === 'QUOTED_BY_OWNER' ||
+        st === 'QUOTED_TO_BROKER' ||
+        st === 'ACCEPTED_PENDING_OWNER' ||
+        st === 'COUNTER_OFFER' ||
+        st === 'ON_SUBS' ||
+        st === 'RECAP_SENT_TO_OWNER' ||
+        cr === 'ACCEPTED_PENDING_OWNER' ||
+        cr === 'COUNTER_OFFER' ||
+        wfStage === 'SENT_TO_OWNER_FOR_RECAP' ||
+        wfStage === 'CP_SENT_FOR_VERIFICATION' ||
+        wfStage === 'ON_SUBS';
+
+      if (isNegotiating) {
+        counts.NEGOTIATING += 1;
+      }
+
+      const isFixedOp =
+        st === 'FIXED' ||
+        st === 'CP_FINAL_ISSUED' ||
+        st === 'CONTACT_UNLOCKED' ||
+        cr === 'CONTACT_UNLOCKED' ||
+        wfStage === 'FIXED' ||
+        wfStage === 'CP_FINAL_ISSUED';
+
+      if (isFixedOp) {
+        counts.FIXED += 1;
+      }
     });
     return counts;
-  }, [inquiries, isChartererBlocked]);
+  }, [inquiries, isChartererBlocked, ownerWorkflowsMap]);
 
   const blockedCount = filterCounts.BLOCKED;
 
@@ -4720,8 +5368,8 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       fleetCount: fleet.length,
       unreadInquiriesCount: unreadCount,
       pendingInquiriesCount: pendingCount,
-      voyagesCount: voyages.length,
-      recapsCount: ownerRecapsList.length,
+      voyagesCount: mergedVoyages.length,
+      recapsCount: mergedOwnerRecaps.length,
     };
     if (window.OwnerPortalBridge) {
       window.OwnerPortalBridge.updateBadges(badgesData);
@@ -4729,7 +5377,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     try {
       window.dispatchEvent(new CustomEvent('seacharter:owner-badges-sync', { detail: badgesData }));
     } catch (_) {}
-  }, [fleet.length, unreadCount, inquiries, voyages.length, ownerRecapsList.length]);
+  }, [fleet.length, unreadCount, inquiries, mergedVoyages.length, mergedOwnerRecaps.length]);
 
   return (
     <div className="w-full h-full flex-1 min-h-0 flex flex-col font-sans select-none overflow-hidden" style={{ backgroundColor: activeTab === 'control' ? '#f8fafc' : '#0B3040' }}>
@@ -6042,11 +6690,11 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                 </>
               ) : (
                 <>
-                  {/* Fleet Toolbar */}
-                  <div className="p-4 border-b border-slate-200 bg-white sticky top-0 z-10 space-y-3">
-                    {/* Top Row: Search Input + Add Vessel Button */}
-                    <div className="flex items-center gap-2">
-                      <div className="relative flex-1">
+                  {/* Fleet Toolbar - Consolidada en una sola fila y 2 filas compactas balanceadas */}
+                  <div className="p-3 border-b border-slate-200 bg-white sticky top-0 z-10 flex flex-col gap-2.5 shadow-xs">
+                    {/* Fila 1: Buscador ancho completo + Alta Buque */}
+                    <div className="flex items-center gap-2 w-full">
+                      <div className="relative flex-1 min-w-0">
                         <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
                           🔍
                         </span>
@@ -6068,6 +6716,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                         )}
                       </div>
 
+                      {/* Alta Buque (IMO) */}
                       <button
                         type="button"
                         onClick={() => setShowAddVesselModal(true)}
@@ -6079,134 +6728,69 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       </button>
                     </div>
 
-                    {/* Bottom Row: Quick AIS Filter Pills + Commercial Status Switcher */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                      {/* AIS Quick Filter Pills: Todos, Cargados, En lastre, Fondeados / Atracados */}
-                      <div className="flex items-center gap-1.5 flex-wrap text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setFleetAisFilter('ALL')}
-                          style={
-                            fleetAisFilter === 'ALL'
-                              ? { backgroundColor: '#0f172a', color: '#ffffff', borderColor: '#0f172a' }
-                              : { backgroundColor: '#f1f5f9', color: '#0f172a', borderColor: '#e2e8f0' }
-                          }
-                          className="px-2.5 py-1 rounded-lg font-bold transition cursor-pointer text-xs flex items-center gap-1 border shadow-2xs"
+                    {/* Fila 2: Selector compacto AIS (izquierda) + 3 píldoras rápidas (derecha) */}
+                    <div className="flex items-center justify-between gap-2 w-full flex-wrap text-xs">
+                      {/* Selector compacto de estado AIS: Todos / Navegando / En Puerto / Fondeado / Sin Señal */}
+                      <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1 text-xs">
+                        <span className="text-[11px] font-bold text-slate-500">AIS:</span>
+                        <select
+                          value={fleetAisFilter}
+                          onChange={(e) => setFleetAisFilter(e.target.value)}
+                          className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer"
                         >
-                          <span>{tPortal('Todos', lang)}</span>
-                          <span
-                            style={
-                              fleetAisFilter === 'ALL'
-                                ? { backgroundColor: 'rgba(255,255,255,0.22)', color: '#ffffff' }
-                                : { backgroundColor: '#e2e8f0', color: '#0f172a' }
-                            }
-                            className="text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold"
-                          >
-                            {fleetAisCounts.total}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setFleetAisFilter('LADEN')}
-                          style={
-                            fleetAisFilter === 'LADEN'
-                              ? { backgroundColor: '#059669', color: '#ffffff', borderColor: '#059669' }
-                              : { backgroundColor: '#ecfdf5', color: '#065f46', borderColor: '#a7f3d0' }
-                          }
-                          className="px-2.5 py-1 rounded-lg font-bold transition cursor-pointer text-xs flex items-center gap-1 border shadow-2xs"
-                        >
-                          <span>🟢</span>
-                          <span>{tPortal('Cargados', lang)}</span>
-                          <span
-                            style={
-                              fleetAisFilter === 'LADEN'
-                                ? { backgroundColor: 'rgba(255,255,255,0.22)', color: '#ffffff' }
-                                : { backgroundColor: '#d1fae5', color: '#065f46' }
-                            }
-                            className="text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold"
-                          >
-                            {fleetAisCounts.laden}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setFleetAisFilter('BALLAST')}
-                          style={
-                            fleetAisFilter === 'BALLAST'
-                              ? { backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#2563eb' }
-                              : { backgroundColor: '#eff6ff', color: '#1e40af', borderColor: '#bfdbfe' }
-                          }
-                          className="px-2.5 py-1 rounded-lg font-bold transition cursor-pointer text-xs flex items-center gap-1 border shadow-2xs"
-                        >
-                          <span>🔵</span>
-                          <span>{tPortal('En lastre', lang)}</span>
-                          <span
-                            style={
-                              fleetAisFilter === 'BALLAST'
-                                ? { backgroundColor: 'rgba(255,255,255,0.22)', color: '#ffffff' }
-                                : { backgroundColor: '#dbeafe', color: '#1e40af' }
-                            }
-                            className="text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold"
-                          >
-                            {fleetAisCounts.ballast}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setFleetAisFilter('ANCHORED_MOORED')}
-                          style={
-                            fleetAisFilter === 'ANCHORED_MOORED'
-                              ? { backgroundColor: '#d97706', color: '#ffffff', borderColor: '#d97706' }
-                              : { backgroundColor: '#fffbeb', color: '#92400e', borderColor: '#fde68a' }
-                          }
-                          className="px-2.5 py-1 rounded-lg font-bold transition cursor-pointer text-xs flex items-center gap-1 border shadow-2xs"
-                        >
-                          <span>⚓</span>
-                          <span>{tPortal('Fondeados / Atracados', lang)}</span>
-                          <span
-                            style={
-                              fleetAisFilter === 'ANCHORED_MOORED'
-                                ? { backgroundColor: 'rgba(255,255,255,0.22)', color: '#ffffff' }
-                                : { backgroundColor: '#fef3c7', color: '#92400e' }
-                            }
-                            className="text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold"
-                          >
-                            {fleetAisCounts.anchoredMoored}
-                          </span>
-                        </button>
+                          <option value="ALL">{tPortal('Todos', lang)}</option>
+                          <option value="UNDERWAY">{tPortal('Navegando', lang)}</option>
+                          <option value="IN_PORT">{tPortal('En Puerto', lang)}</option>
+                          <option value="ANCHORED">{tPortal('Fondeado', lang)}</option>
+                          <option value="NO_SIGNAL">{tPortal('Sin Señal', lang)}</option>
+                        </select>
                       </div>
 
-                      {/* Commercial status toggle: Todos / Open / Operativa */}
-                      <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs shrink-0">
+                      {/* 3 píldoras rápidas: Todos, Open, En Lastre */}
+                      <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
                         <button
                           type="button"
-                          onClick={() => setFilterCategory('ALL')}
-                          className={`px-2 py-1 rounded font-bold cursor-pointer transition text-[11px] ${
-                            filterCategory === 'ALL' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-900'
+                          onClick={() => {
+                            setFilterCategory('ALL');
+                            if (fleetAisFilter === 'BALLAST') setFleetAisFilter('ALL');
+                          }}
+                          className={`px-2.5 py-1 rounded-md font-bold cursor-pointer transition text-[11px] ${
+                            filterCategory === 'ALL' && fleetAisFilter !== 'BALLAST'
+                              ? 'bg-white text-slate-900 shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          {tPortal('Todos', lang)} ({fleetStatusCounts.total})
+                          {tPortal('Todos', lang)} ({fleet.length})
                         </button>
+
                         <button
                           type="button"
-                          onClick={() => setFilterCategory('OPEN')}
-                          className={`px-2 py-1 rounded font-bold cursor-pointer transition text-[11px] ${
-                            filterCategory === 'OPEN' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-emerald-700 hover:text-emerald-900'
+                          onClick={() => {
+                            setFilterCategory('OPEN');
+                            if (fleetAisFilter === 'BALLAST') setFleetAisFilter('ALL');
+                          }}
+                          className={`px-2.5 py-1 rounded-md font-bold cursor-pointer transition text-[11px] ${
+                            filterCategory === 'OPEN'
+                              ? 'bg-emerald-600 text-white shadow-2xs'
+                              : 'text-emerald-700 hover:text-emerald-900'
                           }`}
                         >
                           Open ({fleetStatusCounts.openCount})
                         </button>
+
                         <button
                           type="button"
-                          onClick={() => setFilterCategory('EN_OPERATIVA')}
-                          className={`px-2 py-1 rounded font-bold cursor-pointer transition text-[11px] ${
-                            filterCategory === 'EN_OPERATIVA' ? 'bg-amber-600 text-white shadow-2xs' : 'text-amber-700 hover:text-amber-900'
+                          onClick={() => {
+                            setFilterCategory('ALL');
+                            setFleetAisFilter('BALLAST');
+                          }}
+                          className={`px-2.5 py-1 rounded-md font-bold cursor-pointer transition text-[11px] ${
+                            fleetAisFilter === 'BALLAST'
+                              ? 'bg-blue-600 text-white shadow-2xs'
+                              : 'text-blue-700 hover:text-blue-900'
                           }`}
                         >
-                          {lang === 'en' ? 'Operating' : (lang === 'fr' ? 'En opération' : 'Operativa')} ({fleetStatusCounts.operationalCount})
+                          {tPortal('En Lastre', lang)} ({fleetAisCounts.ballast})
                         </button>
                       </div>
                     </div>
@@ -6727,18 +7311,37 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                     <span>{tPortal('+ Alta KYC Cargador / Nueva Carga', lang)}</span>
                   </button>
 
-                  {/* Status Filter */}
-                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs flex-wrap">
+                  {/* Status Filter: 4 Píldoras Claras: Pendientes de cotizar, En negociación / Subs, Fijadas, Todas */}
+                  <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs flex-wrap">
                     {[
-                      { id: 'ALL', label: 'Todas', count: filterCounts.ALL, isPrimary: true },
-                      { id: 'PENDING', label: 'Pendientes', count: filterCounts.PENDING, dot: (filterCounts.PENDING > 0 || (filterUnreadCounts?.PENDING > 0)) ? 'bg-blue-500' : null, isPrimary: true },
-                      { id: 'QUOTED', label: 'Cotizadas', count: filterCounts.QUOTED, isPrimary: true },
-                      { id: 'ACCEPTED_PENDING_OWNER', label: 'Aceptadas', count: filterCounts.ACCEPTED_PENDING_OWNER, dot: (filterCounts.ACCEPTED_PENDING_OWNER > 0 || (filterUnreadCounts?.ACCEPTED_PENDING_OWNER > 0)) ? 'bg-purple-500' : null },
-                      { id: 'COUNTER_OFFER', label: 'Contraofertas', count: filterCounts.COUNTER_OFFER, dot: (filterCounts.COUNTER_OFFER > 0 || (filterUnreadCounts?.COUNTER_OFFER > 0)) ? 'bg-amber-500' : null },
-                      { id: 'CONTACT_UNLOCKED', label: 'Contacto Abierto', count: filterCounts.CONTACT_UNLOCKED, isPrimary: true },
-                      { id: 'DECLINED', label: 'Descartadas', count: filterCounts.DECLINED },
-                      { id: 'REJECTED', label: 'Rechazadas', count: filterCounts.REJECTED },
-                    ].filter((st) => st.isPrimary || st.count > 0 || inquiryFilter === st.id).map((st) => (
+                      {
+                        id: 'PENDING',
+                        label: 'Pendientes de cotizar',
+                        count: filterCounts.PENDING,
+                        dot: (filterCounts.PENDING > 0 || (filterUnreadCounts?.PENDING > 0)) ? 'bg-blue-500' : null,
+                      },
+                      {
+                        id: 'NEGOTIATING',
+                        label: 'En negociación / Subs',
+                        count: filterCounts.NEGOTIATING,
+                        dot: (filterCounts.ACCEPTED_PENDING_OWNER > 0 || (filterUnreadCounts?.ACCEPTED_PENDING_OWNER > 0))
+                          ? 'bg-purple-500'
+                          : (filterCounts.COUNTER_OFFER > 0 || (filterUnreadCounts?.COUNTER_OFFER > 0))
+                          ? 'bg-amber-500'
+                          : null,
+                      },
+                      {
+                        id: 'FIXED',
+                        label: 'Fijadas',
+                        count: filterCounts.FIXED,
+                        dot: filterCounts.FIXED > 0 ? 'bg-emerald-500' : null,
+                      },
+                      {
+                        id: 'ALL',
+                        label: 'Todas',
+                        count: filterCounts.ALL,
+                      },
+                    ].map((st) => (
                       <button
                         key={st.id}
                         type="button"
@@ -6756,21 +7359,40 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       </button>
                     ))}
 
+                    {blockedCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setInquiryFilter('BLOCKED')}
+                        data-solid-action={inquiryFilter === 'BLOCKED' ? "true" : undefined}
+                        style={inquiryFilter === 'BLOCKED' ? { backgroundColor: '#dc2626', color: '#ffffff', borderColor: '#dc2626' } : {}}
+                        className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer transition flex items-center gap-1.5 ${
+                          inquiryFilter === 'BLOCKED'
+                            ? 'sc-btn-solid-rose !bg-red-600 !text-white shadow-xs'
+                            : 'text-rose-700 hover:text-rose-900 hover:bg-rose-50'
+                        }`}
+                      >
+                        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+                        <span>{tPortal('Bloqueados', lang)} ({blockedCount})</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Botón discreto Marcar todo como leído */}
+                  {unreadCount > 0 && (
                     <button
                       type="button"
-                      onClick={() => setInquiryFilter('BLOCKED')}
-                      data-solid-action={inquiryFilter === 'BLOCKED' ? "true" : undefined}
-                      style={inquiryFilter === 'BLOCKED' ? { backgroundColor: '#dc2626', color: '#ffffff', borderColor: '#dc2626' } : {}}
-                      className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer transition flex items-center gap-1.5 ${
-                        inquiryFilter === 'BLOCKED'
-                          ? 'sc-btn-solid-rose !bg-red-600 !text-white shadow-xs'
-                          : 'text-rose-700 hover:text-rose-900 hover:bg-rose-50'
-                      }`}
+                      data-action="owner-mark-all-read"
+                      onClick={markAllSeenHandler}
+                      className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs shadow-2xs transition cursor-pointer flex items-center gap-1.5"
+                      title={tPortal('Marcar todas las consultas como leídas', lang)}
                     >
-                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
-                      <span>{tPortal('Bloqueados', lang)} ({blockedCount})</span>
+                      <i className="fa-solid fa-check-double text-blue-600"></i>
+                      <span>{tPortal('Marcar todo como leído', lang)}</span>
+                      <span className="bg-blue-100 text-blue-800 text-[10px] font-mono font-bold px-1.5 py-0.2 rounded-full">
+                        {unreadCount}
+                      </span>
                     </button>
-                  </div>
+                  )}
                 </div>
               </div>
 
@@ -6982,20 +7604,45 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             ) : (
               (() => {
                 const inq = selectedInquiry;
+                if (!inq) return null;
+
+                const currentWf = (inq.id && ownerWorkflowsMap?.[inq.id]) || inq.workflow || null;
+                const stage = String(currentWf?.workflow_stage || currentWf?.stage || inq.status || 'PENDING').toUpperCase();
+                const isFixed = inq.status === 'FIXED' || stage === 'FIXED' || inq.status === 'CP_FINAL_ISSUED' || stage === 'CP_FINAL_ISSUED';
+                const isOnSubs = inq.status === 'ON_SUBS' || stage === 'ON_SUBS';
+                const isCpSentVerification = stage === 'CP_SENT_FOR_VERIFICATION';
+                const isCpFinalIssued = stage === 'CP_FINAL_ISSUED' || isFixed;
+                const isNominationRequired = stage === 'SENT_TO_OWNER_FOR_RECAP' || (stage === 'CHARTERER_DETAILS_SUBMITTED' && inq.channel_mode === 'DIRECT');
+                const isOwnerVerified = Boolean(currentWf?.owner_cp_verified_at);
+                const isContactUnlocked = inq.status === 'CONTACT_UNLOCKED' || inq.chartererResponseStatus === 'CONTACT_UNLOCKED' || isFixed || isOnSubs || isCpFinalIssued;
+
                 const vetting = inq.vettingSnapshot || {};
                 const isPending = inq.status === 'PENDING';
                 const isQuoted = inq.status === 'QUOTED' || inq.status === 'QUOTED_BY_OWNER' || inq.status === 'QUOTED_TO_BROKER';
                 const isAcceptedPendingOwner = inq.status === 'ACCEPTED_PENDING_OWNER' || inq.chartererResponseStatus === 'ACCEPTED_PENDING_OWNER';
                 const isCounterOffer = inq.status === 'COUNTER_OFFER' || inq.chartererResponseStatus === 'COUNTER_OFFER';
-                const isContactUnlocked = inq.status === 'CONTACT_UNLOCKED' || inq.chartererResponseStatus === 'CONTACT_UNLOCKED';
                 const isDeclined = inq.status === 'DECLINED' || inq.chartererResponseStatus === 'DECLINED';
                 const isRejected = inq.status === 'REJECTED' || inq.chartererResponseStatus === 'REJECTED';
-                const verificationEval = evaluateInquiryVerification(inq);
-                const isVerifiedProof = verificationEval.isVerifiedProof;
-                const isNativeVerifiedShipper = verificationEval.isNativeVerifiedShipper;
-                const isBrokerChanneled = verificationEval.isBrokerChanneled;
+                const verificationEval = evaluateInquiryVerification(inq) || {};
+                const isVerifiedProof = Boolean(verificationEval.isVerifiedProof);
+                const isNativeVerifiedShipper = Boolean(verificationEval.isNativeVerifiedShipper);
+                const isBrokerChanneled = Boolean(verificationEval.isBrokerChanneled);
                 const roleLabel = inq.shipperRole === 'BROKER_MANDATE' || inq.shipper_role === 'BROKER_MANDATE' ? 'Broker con Mandato' : 'Principal Directo';
                 const isBlocked = isChartererBlocked(inq);
+
+                const safeSharedPdas = Array.isArray(sharedPdas) ? sharedPdas : [];
+                const mp = inq.mandateProof || inq.mandate_proof || buildSanitizedMandateProof({
+                  cargoMandate: inq,
+                  viewerRole: 'OWNER',
+                  workflowStage: currentWf?.workflow_stage || inq.status,
+                  routeScope: inq,
+                });
+                const chk = buildNegotiationChecklist({
+                  role: 'OWNER',
+                  inquiry: inq,
+                  workflow: currentWf,
+                  mandateProof: mp,
+                });
 
                 return (
                   <div className="relative w-full min-h-full min-w-0 overflow-x-hidden px-4 md:px-6 py-4">
@@ -7042,7 +7689,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                         <div className="flex items-center gap-2.5 shrink-0">
                           <span
                             className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                              isPending
+                              isFixed || isCpFinalIssued
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 font-extrabold'
+                                : isPending
                                 ? 'bg-amber-50 text-amber-700 border border-amber-200'
                                 : isQuoted
                                 ? 'bg-blue-50 text-blue-700 border border-blue-200'
@@ -7057,7 +7706,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 : 'bg-rose-50 text-rose-700 border border-rose-200'
                             }`}
                           >
-                            {isAcceptedPendingOwner
+                            {isFixed || isCpFinalIssued
+                              ? tPortal('FIXED · C/P EMITIDA', lang)
+                              : isAcceptedPendingOwner
                               ? tPortal('OFERTA ACEPTADA · DESBLOQUEAR CONTACTO', lang)
                               : isCounterOffer
                               ? tPortal('CONTRAOFERTA RECIBIDA', lang)
@@ -7088,28 +7739,102 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       <div className="p-6 space-y-5">
                         {/* Checklist de Estado del Expediente Comercial (Armador) */}
                         {(() => {
-                          const currentWf = ownerWorkflowsMap[inq.id];
-                          const mp = inq.mandateProof || inq.mandate_proof || buildSanitizedMandateProof({
-                            cargoMandate: inq,
-                            viewerRole: 'OWNER',
-                            workflowStage: currentWf?.workflow_stage || inq.status,
-                            routeScope: inq,
-                          });
+                          const stepNumber = chk?.currentStepNumber || (isFixed ? 6 : (isOnSubs ? 4 : 1));
+                          const stepLabel = `Paso ${stepNumber}/6`;
+                          const stageLabel = chk?.currentStageLabel || (
+                            isFixed ? 'FIXED · Operación Cerrada' :
+                            isOnSubs ? 'On Subs' :
+                            isAcceptedPendingOwner ? 'Oferta Aceptada por Cargador' :
+                            isCounterOffer ? 'Contraoferta Recibida' :
+                            isPending ? 'Pendiente de cotizar' :
+                            isQuoted ? 'Cotizada' : inq.status
+                          );
 
                           return (
-                            <NegotiationStatusChecklist
-                              role="OWNER"
-                              inquiry={inq}
-                              workflow={currentWf}
-                              mandateProof={mp}
-                              onDownloadMandate={() => handleDownloadOwnerMandate(inq)}
-                            />
+                            <div className="bg-slate-50 rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
+                              <div className="px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap bg-white">
+                                <div className="flex items-center gap-2.5 text-xs font-bold text-slate-800">
+                                  <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900 text-[11px] font-mono font-bold">
+                                    {stepLabel}
+                                  </span>
+                                  <span className="text-slate-900 font-extrabold">
+                                    {stageLabel}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setIsOwnerChecklistExpanded(!isOwnerChecklistExpanded)}
+                                  className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer transition px-2.5 py-1 rounded-lg hover:bg-blue-50"
+                                >
+                                  <span>{isOwnerChecklistExpanded ? 'Ocultar progreso ▲' : 'Ver progreso completo ▼'}</span>
+                                </button>
+                              </div>
+                              {isOwnerChecklistExpanded && (
+                                <div className="p-4 border-t border-slate-200 bg-slate-50/70">
+                                  <NegotiationStatusChecklist
+                                    role="OWNER"
+                                    inquiry={inq}
+                                    workflow={currentWf}
+                                    mandateProof={mp}
+                                    onDownloadMandate={() => handleDownloadOwnerMandate(inq)}
+                                  />
+                                </div>
+                              )}
+                            </div>
                           );
                         })()}
 
-                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                          {/* Columna Izquierda (lg:col-span-7): 1. Operativa y Buque + 3. Contacto Directo */}
-                          <div className="lg:col-span-7 space-y-5">
+                        {/* 3 pestañas clicables con estilo unificado de alto contraste */}
+                        <div className="flex items-center gap-2 border-b border-slate-200 pb-3 flex-wrap">
+                          {[
+                            { id: 'quote', label: tPortal('1. Operativa & Cotización', lang), icon: '🚢' },
+                            { id: 'pdas_vetting', label: tPortal('2. PDAs & Vetting', lang), icon: '🛡️', count: safeSharedPdas.length > 0 ? safeSharedPdas.length : null },
+                            { id: 'recap_cp', label: tPortal('3. Recap & Charter Party', lang), icon: '📜', badge: isFixed ? 'FIXED' : (isOnSubs ? 'ON SUBS' : null) },
+                          ].map((tab) => {
+                            const active = ownerInquiryActiveTab === tab.id;
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setOwnerInquiryActiveTab(tab.id)}
+                                data-solid-action={active ? "true" : undefined}
+                                style={active ? { backgroundColor: '#4338ca', color: '#ffffff', borderColor: '#3730a3' } : undefined}
+                                className={`px-4 py-2 rounded-xl font-bold text-xs transition flex items-center gap-2 cursor-pointer shadow-2xs ${
+                                  active
+                                    ? 'sc-btn-solid-indigo !bg-indigo-700 !text-white'
+                                    : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+                                }`}
+                              >
+                                <span>{tab.icon}</span>
+                                <span style={active ? { color: '#ffffff' } : undefined}>{tab.label}</span>
+                                {tab.count != null && (
+                                  <span
+                                    style={active ? { color: '#ffffff' } : undefined}
+                                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold ${
+                                      active ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-800'
+                                    }`}
+                                  >
+                                    {tab.count}
+                                  </span>
+                                )}
+                                {tab.badge && (
+                                  <span
+                                    style={active ? { color: '#ffffff' } : undefined}
+                                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold ${
+                                      active ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-800'
+                                    }`}
+                                  >
+                                    {tab.badge}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* PESTAÑA 1: 1. Operativa & Cotización */}
+                        {ownerInquiryActiveTab === 'quote' && (
+                          <div className="space-y-5">
                             {/* 1. Operativa y Buque */}
                             <div className="space-y-3">
                               <div className="flex items-center justify-between border-b border-slate-200 pb-2">
@@ -7237,7 +7962,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                               })()}
 
                               {/* Comercial Actions: Aceptada, Contraoferta */}
-                              {isAcceptedPendingOwner && (
+                              {isAcceptedPendingOwner && !isFixed && !isCpFinalIssued && !isContactUnlocked && (
                                 <div className="bg-gradient-to-r from-purple-50 to-indigo-50 border-2 border-purple-300 rounded-xl p-3.5 text-xs shadow-xs">
                                   <div className="flex items-center gap-2 mb-2">
                                     <span className="text-base">🎉</span>
@@ -7286,7 +8011,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 </div>
                               )}
 
-                              {isCounterOffer && (
+                              {isCounterOffer && !isFixed && !isCpFinalIssued && !isContactUnlocked && (
                                 <div className="bg-amber-50/90 border-2 border-amber-300 rounded-xl p-3.5 text-xs shadow-xs">
                                   <div className="flex items-center justify-between mb-2">
                                     <span className="font-bold text-amber-950 flex items-center gap-1.5 text-xs">
@@ -7397,411 +8122,111 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                   )}
                                 </div>
                               )}
-                            </div>
 
-                            {/* 3. Contacto Directo del Cargador */}
-                            <div className="space-y-3">
-                              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                                <h4 className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
-                                  <span>🤝</span>
-                                  <span>{tPortal('3. Contacto Directo del Cargador', lang)}</span>
-                                </h4>
-                              </div>
-
-                              {isContactUnlocked ? (
-                                (() => {
-                                  const charContact = inq.chartererContactSnapshot || {};
-                                  const companyName = charContact.companyName || inq.chartererName || 'Charterer Principal';
-                                  const contactName = charContact.contactName || inq.chartererContactName || 'Departamento Comercial / Fletamento';
-                                  const contactEmail = charContact.email || inq.chartererEmail || '';
-                                  const contactPhone = charContact.phone || inq.chartererPhone || '';
-                                  const mailtoSubject = encodeURIComponent(`Fixture Recap: ${inq.cargoProduct || 'Cargo'} ${inq.cargoQtyMt || ''} MT ${inq.polName || ''} - ${inq.podName || ''}`);
-                                  const mailtoBody = encodeURIComponent(buildOwnerFixtureRecapText(inq));
-                                  const mailtoHref = contactEmail ? `mailto:${contactEmail}?subject=${mailtoSubject}&body=${mailtoBody}` : '#';
-
-                                  return (
-                                    <div className="bg-emerald-50/90 border-2 border-emerald-300 rounded-xl p-4 text-xs shadow-xs space-y-3">
-                                      <div className="flex items-center justify-between">
-                                        <span className="font-extrabold text-emerald-950 flex items-center gap-1.5 text-xs">
-                                          <span>🤝</span>
-                                          <span>{tPortal('Contacto Directo del Cargador', lang)}</span>
-                                        </span>
-                                        <span
-                                          data-solid-action="true"
-                                          style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                          className="sc-btn-solid-emerald px-2 py-0.5 rounded-full text-[10px] font-bold !bg-emerald-600 !text-white border border-emerald-700 uppercase tracking-wider"
-                                        >
-                                          <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Contacto Abierto', lang)}</span>
-                                        </span>
-                                      </div>
-
-                                      <div className="bg-white/90 p-3 rounded-lg border border-emerald-200 text-slate-800 space-y-1.5">
-                                        <div className="font-bold text-slate-900 text-sm flex items-center justify-between">
-                                          <span>{companyName}</span>
-                                          <span className="text-[10px] font-normal text-slate-500 font-mono">
-                                            {inq.contactUnlockedAt ? new Date(inq.contactUnlockedAt).toLocaleDateString() : ''}
-                                          </span>
-                                        </div>
-                                        <div className="text-xs text-slate-600 flex items-center gap-1.5">
-                                          <span>👤 {contactName}</span>
-                                        </div>
-                                        <div className="text-xs flex flex-wrap items-center gap-3 pt-1 border-t border-slate-100">
-                                          {contactEmail && (
-                                            <a
-                                              href={mailtoHref}
-                                              className="text-blue-600 hover:text-blue-800 underline font-medium flex items-center gap-1"
-                                            >
-                                              <span>✉️</span>
-                                              <span>{contactEmail}</span>
-                                            </a>
-                                          )}
-                                          {contactPhone && (
-                                            <a
-                                              href={`tel:${contactPhone}`}
-                                              className="text-emerald-700 hover:text-emerald-900 font-medium flex items-center gap-1"
-                                            >
-                                              <span>📞</span>
-                                              <span>{contactPhone}</span>
-                                            </a>
-                                          )}
-                                        </div>
-                                      </div>
-
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        {contactEmail ? (
-                                          <a
-                                            href={mailtoHref}
-                                            data-solid-action="true"
-                                            style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                            className="sc-btn-solid-emerald flex-1 py-1.5 px-3 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs whitespace-nowrap"
-                                          >
-                                            <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Enviar Fixture Recap por Email', lang)}</span>
-                                          </a>
-                                        ) : null}
-                                        <button
-                                          type="button"
-                                          onClick={() => handleCopyChartererDetails(inq)}
-                                          className="py-1.5 px-3 bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100/50 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                                        >
-                                          {copiedChartererId === inq.id && <span>✓ </span>}
-                                          <span>{copiedChartererId === inq.id ? tPortal('Datos copiados al portapapeles', lang) : tPortal('Copiar datos', lang)}</span>
-                                        </button>
-                                      </div>
+                              {/* Cerebro.ia Estimation summary badge if already calculated */}
+                              {inquiryEstimations[inq.id] && (
+                                <div className="bg-indigo-50/90 border border-indigo-200 rounded-xl p-3 text-xs shadow-2xs">
+                                  <div className="flex items-center justify-between mb-1.5">
+                                    <span className="font-bold text-indigo-950 flex items-center gap-1.5 text-[11px]">
+                                      <span>🧠 {tPortal('🧠 Estimación Cerebro.ia:', lang)}</span>
+                                    </span>
+                                    <span className="font-mono font-bold text-indigo-700 bg-white px-2 py-0.5 rounded border border-indigo-200 text-xs shadow-2xs">
+                                      {inquiryEstimations[inq.id].freightUsdMt ? `$${inquiryEstimations[inq.id].freightUsdMt.toFixed(2)} USD/MT` : 'Pendiente / N/D'}
+                                    </span>
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 mb-2">
+                                    <div className="bg-white/80 p-1.5 rounded-lg border border-indigo-100">
+                                      <span className="block text-[10px] text-slate-500 uppercase font-medium">{tPortal('TCE Proyectado', lang)}</span>
+                                      <strong className="text-emerald-700 font-mono">
+                                        {inquiryEstimations[inq.id].tceDailyUsd ? `$${inquiryEstimations[inq.id].tceDailyUsd.toLocaleString()}/d` : 'Pendiente / N/D'}
+                                      </strong>
                                     </div>
-                                  );
-                                })()
-                              ) : (
-                                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-500">
-                                  <p>{tPortal('El contacto directo se desbloqueará una vez que ambas partes acepten la cotización.', lang)}</p>
+                                    <div className="bg-white/80 p-1.5 rounded-lg border border-indigo-100">
+                                      <span className="block text-[10px] text-slate-500 uppercase font-medium">{tPortal('Plancha Laytime', lang)}</span>
+                                      <strong className="text-slate-900 font-mono">
+                                        {inquiryEstimations[inq.id].laytimeDays ? `${inquiryEstimations[inq.id].laytimeDays} ${lang === 'en' ? 'days' : 'días'}` : 'Pendiente / N/D'}
+                                      </strong>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setActiveEstimationModal(inquiryEstimations[inq.id])}
+                                      className="flex-1 py-1.5 px-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg text-[11px] transition cursor-pointer shadow-2xs whitespace-nowrap text-center"
+                                    >
+                                      <span className="text-white font-semibold">{tPortal('Ver Resultado Completo', lang)}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenInCalculator(inq)}
+                                      className="py-1.5 px-2.5 bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg text-[11px] font-semibold transition cursor-pointer whitespace-nowrap"
+                                      title="Abrir en Calculadora Técnica (Modo Técnico)"
+                                    >
+                                      {tPortal('Modo Técnico ➔', lang)}
+                                    </button>
+                                  </div>
                                 </div>
                               )}
 
-                              {/* PANEL DE CIRCUITO CERRADO: NOMINACIÓN Y CHARTER PARTY (OWNER) */}
-                              {(() => {
-                                const currentWorkflow = ownerWorkflowsMap[inq.id];
-                                if (!currentWorkflow && !inq.isBrokerRfq && !inq.brokerFixtureId) return null;
-                                const stage = currentWorkflow?.workflow_stage || 'PENDING';
-                                const isNominationRequired = stage === 'SENT_TO_OWNER_FOR_RECAP' || (stage === 'CHARTERER_DETAILS_SUBMITTED' && inq.channel_mode === 'DIRECT');
-                                const isCpSentVerification = stage === 'CP_SENT_FOR_VERIFICATION';
-                                const isCpFinalIssued = stage === 'CP_FINAL_ISSUED';
-                                const isOwnerVerified = Boolean(currentWorkflow?.owner_cp_verified_at);
+                              {/* Acción Calcular con Cerebro.ia */}
+                              {inq.status !== 'REJECTED' && !isDeclined && (
+                                <div className="pt-2">
+                                  <button
+                                    type="button"
+                                    disabled={calculatingInquiryId === inq.id || inq.vettingSnapshot?.sanctionsStatus === 'BLOCKED'}
+                                    onClick={() => handleCalculateWithCerebro(inq)}
+                                    style={isFixed ? undefined : { backgroundColor: '#4f46e5', color: '#ffffff', borderColor: '#4f46e5' }}
+                                    className={`w-full px-3 py-2.5 text-xs rounded-xl whitespace-nowrap font-bold transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                                      isFixed
+                                        ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300'
+                                        : '!bg-indigo-600 hover:!bg-indigo-700 !text-white'
+                                    }`}
+                                  >
+                                    {calculatingInquiryId === inq.id ? (
+                                      <>
+                                        <svg className="animate-spin h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24">
+                                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                                        </svg>
+                                        <span>{tPortal('Calculando viaje con Cerebro.ia...', lang)}</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span>🧠</span>
+                                        <span>
+                                          {isFixed
+                                            ? tPortal('Recalcular con Cerebro.ia (Opcional)', lang)
+                                            : tPortal(inquiryEstimations[inq.id] || inq.status === 'QUOTED' ? 'Recalcular con Cerebro.ia' : 'Calcular con Cerebro.ia', lang)}
+                                        </span>
+                                      </>
+                                    )}
+                                  </button>
 
-                                return (
-                                  <div className="p-4 bg-gradient-to-br from-blue-50/60 to-white rounded-2xl border border-blue-200 shadow-xs space-y-3 mt-3">
-                                    <div className="flex items-center justify-between border-b border-blue-100 pb-2 flex-wrap gap-2">
-                                      <div className="flex items-center gap-2">
-                                        <div className="w-6 h-6 rounded-md bg-blue-700 text-white flex items-center justify-center text-xs font-bold shrink-0">
-                                          <i className="fa-solid fa-ship"></i>
-                                        </div>
-                                        <div>
-                                          <h5 className="font-black text-xs text-slate-900 uppercase tracking-wider">
-                                            Circuito Cerrado: Nominación de Buque & Charter Party
-                                          </h5>
-                                          <p className="text-[10px] text-slate-500 font-medium">
-                                            Formalización legal y nominación de flota en SeaCharter
-                                          </p>
-                                        </div>
-                                      </div>
-                                      <div className="flex items-center gap-1.5">
-                                        <button
-                                          type="button"
-                                          onClick={() => fetchWorkflowForOwnerInquiry(inq)}
-                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition shadow-2xs cursor-pointer"
-                                          title="Actualizar estado del expediente en tiempo real"
-                                        >
-                                          <i className="fa-solid fa-arrows-rotate text-[9px] text-blue-600"></i>
-                                          <span>↻ Actualizar</span>
-                                        </button>
-                                        {currentWorkflow && (
-                                          <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold bg-blue-100 text-blue-900 border border-blue-300">
-                                            {stage} · v{currentWorkflow.version || 1}
-                                          </span>
-                                        )}
-                                      </div>
+                                  {calculatingInquiryId === inq.id && (
+                                    <div className="p-2.5 bg-indigo-50/90 border border-indigo-200 rounded-xl text-indigo-900 text-[11px] font-medium flex items-center gap-2 mt-2 w-full animate-pulse">
+                                      <svg className="animate-spin h-3.5 w-3.5 text-indigo-600 shrink-0" fill="none" viewBox="0 0 24 24">
+                                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                                      </svg>
+                                      <span className="leading-snug">{tPortal('Calculando viaje con Cerebro.ia (puede demorar hasta 28s)...', lang)}</span>
                                     </div>
+                                  )}
 
-                                    {/* FASE: NOMINACIÓN REQUERIDA */}
-                                    {isNominationRequired && (
-                                      <div className="p-3.5 bg-amber-50 rounded-xl border border-amber-300 space-y-2.5">
-                                        <div className="flex items-center justify-between">
-                                          <span className="font-black text-xs text-amber-950 uppercase flex items-center gap-1.5">
-                                            <i className="fa-solid fa-bell text-amber-600"></i>
-                                            <span>Acción Requerida: Nominación Formal de Buque</span>
-                                          </span>
-                                          <span className="text-[9px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded">
-                                            Borrador Bróker Recibido
-                                          </span>
-                                        </div>
-                                        <p className="text-[11px] text-amber-900 leading-tight">
-                                          El bróker ha remitido los términos de la carga. Para proceder con el Fixture Recap definitivo, debes nominar el buque definitivo y confirmar tus datos societarios y bancarios.
-                                        </p>
-
-                                        <button
-                                          type="button"
-                                          onClick={() => handleOpenNominateVesselModal(inq, currentWorkflow)}
-                                          data-solid-action="true"
-                                          style={{ color: '#ffffff', backgroundColor: '#2563eb', borderColor: '#1d4ed8' }}
-                                          className="sc-btn-solid-blue w-full py-2.5 px-3 rounded-xl !bg-blue-600 hover:!bg-blue-700 !text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
-                                        >
-                                          <i className="fa-solid fa-ship"></i>
-                                          <span className="!text-white" style={{ color: '#ffffff' }}>Nominar Buque y Proponer Fixture Final</span>
-                                        </button>
-                                      </div>
-                                    )}
-
-                                    {/* FASE: CP_SENT_FOR_VERIFICATION */}
-                                    {isCpSentVerification && (
-                                      <div className="p-3.5 bg-white rounded-xl border border-blue-200 space-y-3">
-                                        <div className="flex items-center justify-between">
-                                          <span className="font-black text-xs text-blue-900 uppercase flex items-center gap-1.5">
-                                            <i className="fa-solid fa-file-contract text-blue-600"></i>
-                                            <span>Charter Party (GENCON 94) Emitida por el Bróker</span>
-                                          </span>
-                                          <span className="text-[9px] font-bold bg-blue-100 text-blue-800 px-2 py-0.5 rounded">
-                                            {isOwnerVerified ? 'Verificado por Armador OK' : 'Pendiente tu Verificación'}
-                                          </span>
-                                        </div>
-
-                                        {/* Visor amplio */}
-                                        {currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml ? (
-                                          <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
-                                            <div
-                                              className="gencon-rendered-container w-full notranslate"
-                                              translate="no"
-                                              dangerouslySetInnerHTML={{
-                                                __html: stabilizeGenconHtml(currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml, currentWorkflow, inq)
-                                              }}
-                                            />
-                                          </div>
-                                        ) : (
-                                          <pre className="p-3.5 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner">
-                                            {currentWorkflow.cp_document_text || 'Borrador de Charter Party emitido por el bróker.'}
-                                          </pre>
-                                        )}
-
-                                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              const renderedHtml = currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml;
-                                              printCleanGenconDocument({
-                                                html: renderedHtml,
-                                                text: currentWorkflow.cp_document_text,
-                                                title: `SeaCharter Core PRO - Charter Party ${currentWorkflow.charter_party_number || ''}`,
-                                                sealInfo: isCpFinalIssued ? {
-                                                  isFinal: true,
-                                                  cpNumber: currentWorkflow.charter_party_number,
-                                                  issuedAt: currentWorkflow.cp_final_issued_at,
-                                                  ownerVerifiedAt: currentWorkflow.owner_cp_verified_at,
-                                                  chartererVerifiedAt: currentWorkflow.charterer_cp_verified_at,
-                                                } : null,
-                                              });
-                                            }}
-                                            className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                                          >
-                                            <i className="fa-solid fa-print text-slate-600"></i>
-                                            <span>PDF / Imprimir</span>
-                                          </button>
-
-                                          <button
-                                            type="button"
-                                            onClick={() => handleOwnerVerifyCp(currentWorkflow.id, true)}
-                                            disabled={isSubmittingOwnerAction || isOwnerVerified}
-                                            data-solid-action="true"
-                                            style={{ color: '#ffffff', backgroundColor: isOwnerVerified ? '#047857' : '#059669', borderColor: '#047857' }}
-                                            className={`sc-btn-solid-emerald flex-1 py-2 px-3 rounded-xl font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer ${
-                                              isOwnerVerified
-                                                ? '!bg-emerald-700 !text-white'
-                                                : '!bg-emerald-600 hover:!bg-emerald-700 !text-white'
-                                            }`}
-                                          >
-                                            <i className="fa-solid fa-certificate"></i>
-                                            <span className="!text-white" style={{ color: '#ffffff' }}>{isOwnerVerified ? '✓ Conforme Sellado' : '✅ Conforme con Charter Party'}</span>
-                                          </button>
-
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setOwnerCorrectionRemarks('');
-                                              setOwnerCorrectionModalOpen(true);
-                                            }}
-                                            className="py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
-                                          >
-                                            <i className="fa-solid fa-pen-to-square text-rose-600"></i>
-                                            <span>✏️ Solicitar corrección</span>
-                                          </button>
-                                        </div>
-                                      </div>
-                                    )}
-
-                                    {/* FASE: CP_FINAL_ISSUED */}
-                                    {isCpFinalIssued && (
-                                      <div className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-300 space-y-3">
-                                        <div className="flex items-center justify-between">
-                                          <div className="flex items-center gap-2">
-                                            <div className="w-6 h-6 rounded-md bg-emerald-600 text-white flex items-center justify-center text-xs">
-                                              <i className="fa-solid fa-circle-check"></i>
-                                            </div>
-                                            <div>
-                                              <h6 className="font-black text-xs text-emerald-950 uppercase">
-                                                FIXED · Charter Party Definitiva
-                                              </h6>
-                                              <span className="font-mono text-[10px] text-emerald-800 font-bold">
-                                                {currentWorkflow.charter_party_number || 'CP Cerrada'}
-                                              </span>
-                                            </div>
-                                          </div>
-                                          <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-200 text-emerald-900">
-                                            Operación Cerrada
-                                          </span>
-                                        </div>
-
-                                        {/* Acceso al Mandato Original tras Recap Definitivo */}
-                                        {(() => {
-                                          const mp = inq.mandateProof || inq.mandate_proof || buildSanitizedMandateProof({
-                                            cargoMandate: inq,
-                                            viewerRole: 'OWNER',
-                                            workflowStage: 'CP_FINAL_ISSUED',
-                                            routeScope: inq,
-                                          });
-
-                                          if (!mp?.hasMandate) return null;
-
-                                          return (
-                                            <div className="pt-2 border-t border-emerald-200/80 flex items-center justify-between flex-wrap gap-2">
-                                              <div className="flex items-center gap-1.5 text-[11px] text-emerald-900 font-bold">
-                                                <i className="fa-solid fa-file-shield text-emerald-700"></i>
-                                                <span>Prueba Documental / Mandato de Carga Original (Desbloqueado tras Recap)</span>
-                                              </div>
-                                              <button
-                                                type="button"
-                                                onClick={() => handleDownloadOwnerMandate(inq)}
-                                                disabled={isDownloadingOwnerMandate}
-                                                className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
-                                              >
-                                                <i className="fa-solid fa-download text-[11px]"></i>
-                                                <span>Ver / Descargar Mandato Original</span>
-                                              </button>
-                                            </div>
-                                          );
-                                        })()}
-
-                                        {currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml ? (
-                                          <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
-                                            <div
-                                              className="gencon-rendered-container w-full notranslate"
-                                              translate="no"
-                                              dangerouslySetInnerHTML={{
-                                                __html: stabilizeGenconHtml(currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml, currentWorkflow, inq)
-                                              }}
-                                            />
-                                          </div>
-                                        ) : (
-                                          <pre className="p-3.5 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner">
-                                            {currentWorkflow.cp_document_text || 'Charter Party Definitiva formalizada.'}
-                                          </pre>
-                                        )}
-
-                                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              const renderedHtml = currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml;
-                                              printCleanGenconDocument({
-                                                html: renderedHtml,
-                                                text: currentWorkflow.cp_document_text,
-                                                title: `SeaCharter Core PRO - Charter Party Definitiva ${currentWorkflow.charter_party_number || ''}`,
-                                                sealInfo: {
-                                                  isFinal: true,
-                                                  cpNumber: currentWorkflow.charter_party_number,
-                                                  issuedAt: currentWorkflow.cp_final_issued_at,
-                                                  ownerVerifiedAt: currentWorkflow.owner_cp_verified_at,
-                                                  chartererVerifiedAt: currentWorkflow.charterer_cp_verified_at,
-                                                },
-                                              });
-                                            }}
-                                            className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                                          >
-                                            <i className="fa-solid fa-print"></i>
-                                            <span>PDF / Imprimir</span>
-                                          </button>
-
-                                          <button
-                                            type="button"
-                                            onClick={() => handleDispatchEmailOwner(currentWorkflow.id)}
-                                            className="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
-                                          >
-                                            <i className="fa-regular fa-envelope text-emerald-700"></i>
-                                            <span>📧 Enviar copia por Email</span>
-                                          </button>
-                                        </div>
-                                      </div>
-                                    )}
-
-                                    {/* ESTADO INTERMEDIO O EN ESPERA CUANDO NO HAY ACCIÓN DIRECTA */}
-                                    {!isNominationRequired && !isCpSentVerification && !isCpFinalIssued && (
-                                      (!currentWorkflow || stage === 'PENDING' || stage === 'CHARTERER_DETAILS_SUBMITTED') ? (
-                                        (inq.status === 'PENDING' && !currentWorkflow) ? (
-                                          <div className="p-3.5 bg-amber-50/80 rounded-xl border border-amber-200 text-xs text-amber-900 space-y-1.5">
-                                            <div className="flex items-center gap-1.5 font-bold">
-                                              <i className="fa-solid fa-hourglass-start text-amber-600"></i>
-                                              <span>{tPortal('Pendiente de cotización del Armador', lang)}</span>
-                                            </div>
-                                            <p className="text-[11px] text-amber-800 leading-relaxed">
-                                              {tPortal('Solicitud recibida. Remite tu cotización o propuesta comercial para activar la tramitación del Fixture Recap con el Bróker.', lang)}
-                                            </p>
-                                          </div>
-                                        ) : (
-                                          <div className="p-3.5 bg-blue-50/80 rounded-xl border border-blue-200 text-xs text-blue-900 space-y-1.5">
-                                            <div className="flex items-center gap-1.5 font-bold">
-                                              <i className="fa-solid fa-clock text-blue-600"></i>
-                                              <span>{tPortal('Cotización en Tramitación', lang)}</span>
-                                            </div>
-                                            <p className="text-[11px] text-blue-800 leading-relaxed">
-                                              {tPortal('⏳ Cotización remitida al Bróker. Esperando que el Bróker envíe el borrador de Fixture Recap para proceder con la nominación formal del buque.', lang)}
-                                            </p>
-                                          </div>
-                                        )
-                                      ) : (
-                                        <div className="p-3.5 bg-purple-50/80 rounded-xl border border-purple-200 text-xs text-purple-900 space-y-1.5">
-                                          <div className="flex items-center gap-1.5 font-bold">
-                                            <i className="fa-solid fa-circle-check text-purple-600"></i>
-                                            <span>{tPortal('Nominación y Propuesta Transmitidas', lang)}</span>
-                                          </div>
-                                          <p className="text-[11px] text-purple-800 leading-relaxed">
-                                            {tPortal('✓ Propuesta y buque nominado enviados al Bróker. Esperando borrador de Charter Party (GENCON 94) para verificación.', lang)}
-                                          </p>
-                                        </div>
-                                      )
-                                    )}
-                                  </div>
-                                );
-                              })()}
+                                  {calculationError && (
+                                    <div className="p-2.5 bg-amber-50/90 border border-amber-200 rounded-xl text-amber-900 text-[11px] font-medium flex items-center gap-1.5 mt-2 w-full">
+                                      <span className="shrink-0 text-sm">⚠️</span>
+                                      <span className="leading-snug">{calculationError}</span>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </div>
+                        )}
 
-                          {/* Columna Derecha (lg:col-span-5): 2. Vetting MADRE & Evaluación + Barra de Control */}
-                          <div className="lg:col-span-5 space-y-5">
+                        {/* PESTAÑA 2: 2. PDAs & Vetting */}
+                        {ownerInquiryActiveTab === 'pdas_vetting' && (
+                          <div className="space-y-5">
                             {/* 2. Vetting MADRE & Evaluación */}
                             <div className="space-y-3">
                               <div className="flex items-center justify-between border-b border-slate-200 pb-2">
@@ -7813,7 +8238,6 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
                               {/* Píldora verde destacada de Mandato Zero-Leak si mandateProof?.hasMandate */}
                               {(() => {
-                                const currentWf = ownerWorkflowsMap[inq.id];
                                 const mp = inq.mandateProof || inq.mandate_proof || buildSanitizedMandateProof({
                                   cargoMandate: inq,
                                   viewerRole: 'OWNER',
@@ -7920,6 +8344,54 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                               {/* OwnerChartererTrustBadge DataBridge 5-Pillars */}
                               <OwnerChartererTrustBadge inquiry={inq} />
 
+                              {/* UN ÚNICO bloque limpio para el Mandato de Carga */}
+                              {(() => {
+                                const mp = inq.mandateProof || inq.mandate_proof || buildSanitizedMandateProof({
+                                  cargoMandate: inq,
+                                  viewerRole: 'OWNER',
+                                  workflowStage: currentWf?.workflow_stage || inq.status,
+                                  routeScope: inq,
+                                });
+
+                                const hasMandate = inq.hasMandateProof === true || Boolean(mp?.hasMandate) || Boolean(inq.mandate_proof);
+                                if (!hasMandate) return null;
+
+                                return (
+                                  <div className="p-3.5 bg-emerald-50/90 border-2 border-emerald-300 rounded-xl text-xs space-y-2.5 shadow-xs">
+                                    <div className="flex items-center justify-between flex-wrap gap-2">
+                                      <div className="flex items-center gap-2">
+                                        <div className="w-6 h-6 rounded-md bg-emerald-700 text-white flex items-center justify-center text-xs">
+                                          <i className="fa-solid fa-file-shield"></i>
+                                        </div>
+                                        <div>
+                                          <h5 className="font-bold text-xs text-emerald-950 uppercase tracking-wide">
+                                            {tPortal('Mandato de Carga Verificado · Zero-Leak', lang)}
+                                          </h5>
+                                          <p className="text-[10px] text-emerald-800">
+                                            {tPortal('Prueba documental de fletamento con custodia criptográfica en Bóveda SeaCharter', lang)}
+                                          </p>
+                                        </div>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => (inq.hasMandateProof ? handleOpenMandateViewer(inq) : handleDownloadOwnerMandate(inq))}
+                                        disabled={isDownloadingOwnerMandate}
+                                        className="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
+                                      >
+                                        <i className="fa-solid fa-download text-[11px]"></i>
+                                        <span>{tPortal('Ver / Descargar Mandato', lang)}</span>
+                                      </button>
+                                    </div>
+                                    {mp?.custodyHash && (
+                                      <div className="flex items-center justify-between text-[11px] text-emerald-900 bg-white/80 px-2.5 py-1 rounded-lg border border-emerald-200 font-mono">
+                                        <span>Hash SHA-256:</span>
+                                        <span className="font-bold">{mp.custodyHash}</span>
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })()}
+
                               {/* BLOQUE: PDAS PORTUARIAS COMPARTIDAS POR EL BRÓKER CON CONTROL MANUAL */}
                               <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3">
                                 <div className="flex items-center justify-between">
@@ -7930,9 +8402,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                     <div>
                                       <h4 className="font-bold text-xs text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
                                         <span>{tPortal('Costes Portuarios / PDAs Compartidas por el Bróker', lang)}</span>
-                                        {sharedPdas.length > 0 && (
+                                        {safeSharedPdas.length > 0 && (
                                           <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800">
-                                            {sharedPdas.length}
+                                            {safeSharedPdas.length}
                                           </span>
                                         )}
                                       </h4>
@@ -7949,13 +8421,13 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                   )}
                                 </div>
 
-                                {sharedPdas.length === 0 ? (
+                                {safeSharedPdas.length === 0 ? (
                                   <div className="p-3 bg-white rounded-lg border border-slate-200 text-center text-slate-500 text-[11px]">
                                     {tPortal('No hay proformas de PDA compartidas por el Bróker para este expediente todavía.', lang)}
                                   </div>
                                 ) : (
                                   <div className="space-y-2.5">
-                                    {sharedPdas.map((share) => {
+                                    {safeSharedPdas.map((share) => {
                                       const p = share.payload_json || {};
                                       const isBlind = share.visibility_mode === 'BLIND_ZERO_LEAK';
                                       const role = share.port_role || p.port_role || 'POL';
@@ -8084,171 +8556,455 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 )}
                               </div>
 
-                              {/* Cerebro.ia Estimation summary badge if already calculated */}
-                              {inquiryEstimations[inq.id] && (
-                                <div className="bg-indigo-50/90 border border-indigo-200 rounded-xl p-3 text-xs shadow-2xs">
-                                  <div className="flex items-center justify-between mb-1.5">
-                                    <span className="font-bold text-indigo-950 flex items-center gap-1.5 text-[11px]">
-                                      <span>🧠 {tPortal('🧠 Estimación Cerebro.ia:', lang)}</span>
-                                    </span>
-                                    <span className="font-mono font-bold text-indigo-700 bg-white px-2 py-0.5 rounded border border-indigo-200 text-xs shadow-2xs">
-                                      {inquiryEstimations[inq.id].freightUsdMt ? `$${inquiryEstimations[inq.id].freightUsdMt.toFixed(2)} USD/MT` : 'Pendiente / N/D'}
-                                    </span>
-                                  </div>
-                                  <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 mb-2">
-                                    <div className="bg-white/80 p-1.5 rounded-lg border border-indigo-100">
-                                      <span className="block text-[10px] text-slate-500 uppercase font-medium">{tPortal('TCE Proyectado', lang)}</span>
-                                      <strong className="text-emerald-700 font-mono">
-                                        {inquiryEstimations[inq.id].tceDailyUsd ? `$${inquiryEstimations[inq.id].tceDailyUsd.toLocaleString()}/d` : 'Pendiente / N/D'}
-                                      </strong>
-                                    </div>
-                                    <div className="bg-white/80 p-1.5 rounded-lg border border-indigo-100">
-                                      <span className="block text-[10px] text-slate-500 uppercase font-medium">{tPortal('Plancha Laytime', lang)}</span>
-                                      <strong className="text-slate-900 font-mono">
-                                        {inquiryEstimations[inq.id].laytimeDays ? `${inquiryEstimations[inq.id].laytimeDays} ${lang === 'en' ? 'days' : 'días'}` : 'Pendiente / N/D'}
-                                      </strong>
-                                    </div>
-                                  </div>
-                                  <div className="flex items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => setActiveEstimationModal(inquiryEstimations[inq.id])}
-                                      className="flex-1 py-1.5 px-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg text-[11px] transition cursor-pointer shadow-2xs whitespace-nowrap text-center"
-                                    >
-                                      <span className="text-white font-semibold">{tPortal('Ver Resultado Completo', lang)}</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenInCalculator(inq)}
-                                      className="py-1.5 px-2.5 bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg text-[11px] font-semibold transition cursor-pointer whitespace-nowrap"
-                                      title="Abrir en Calculadora Técnica (Modo Técnico)"
-                                    >
-                                      {tPortal('Modo Técnico ➔', lang)}
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-
-                              {/* Botones de Vetting, Mandato y Cerebro.ia */}
-                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                              {/* Botón Ver Informe Vetting */}
+                              <div className="pt-1">
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setSelectedVettingInquiry(inq);
                                     setSyncNotice('');
                                   }}
-                                  className="flex-1 px-3 py-2 text-xs rounded-xl whitespace-nowrap bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+                                  className="w-full px-3.5 py-2.5 text-xs rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
                                 >
                                   <span>🔍</span>
-                                  <span>{tPortal('Ver Informe Vetting', lang)}</span>
+                                  <span>{tPortal('Ver Informe Vetting Completo', lang)}</span>
                                 </button>
-
-                                {inq.hasMandateProof === true && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenMandateViewer(inq)}
-                                    className="px-3 py-2 text-xs rounded-xl whitespace-nowrap bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                                  >
-                                    <span>📄</span>
-                                    <span>{tPortal('Ver Mandato', lang)}</span>
-                                  </button>
-                                )}
-
-                                {inq.status !== 'REJECTED' && !isDeclined && (
-                                  <button
-                                    type="button"
-                                    disabled={calculatingInquiryId === inq.id || inq.vettingSnapshot?.sanctionsStatus === 'BLOCKED'}
-                                    onClick={() => handleCalculateWithCerebro(inq)}
-                                    style={{ backgroundColor: '#4f46e5', color: '#ffffff', borderColor: '#4f46e5' }}
-                                    className="w-full px-3 py-2 text-xs rounded-xl whitespace-nowrap !bg-indigo-600 hover:!bg-indigo-700 !text-white font-bold transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
-                                  >
-                                    {calculatingInquiryId === inq.id ? (
-                                      <>
-                                        <svg className="animate-spin h-3.5 w-3.5 text-white" fill="none" viewBox="0 0 24 24">
-                                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
-                                        </svg>
-                                        <span>{tPortal('Calculando viaje con Cerebro.ia...', lang)}</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <span>🧠</span>
-                                        <span>{tPortal(inquiryEstimations[inq.id] || inq.status === 'QUOTED' ? 'Recalcular con Cerebro.ia' : 'Calcular con Cerebro.ia', lang)}</span>
-                                      </>
-                                    )}
-                                  </button>
-                                )}
-
-                                {calculatingInquiryId === inq.id && (
-                                  <div className="p-2.5 bg-indigo-50/90 border border-indigo-200 rounded-xl text-indigo-900 text-[11px] font-medium flex items-center gap-2 mt-2 w-full animate-pulse">
-                                    <svg className="animate-spin h-3.5 w-3.5 text-indigo-600 shrink-0" fill="none" viewBox="0 0 24 24">
-                                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
-                                    </svg>
-                                    <span className="leading-snug">{tPortal('Calculando viaje con Cerebro.ia (puede demorar hasta 28s)...', lang)}</span>
-                                  </div>
-                                )}
-
-                                {calculationError && (
-                                  <div className="p-2.5 bg-amber-50/90 border border-amber-200 rounded-xl text-amber-900 text-[11px] font-medium flex items-center gap-1.5 mt-2 w-full">
-                                    <span className="shrink-0 text-sm">⚠️</span>
-                                    <span className="leading-snug">{calculationError}</span>
-                                  </div>
-                                )}
                               </div>
                             </div>
+                          </div>
+                        )}
 
-                            {/* Barra de Control Discreta al Pie */}
-                            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs space-y-3">
-                              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                                {tPortal('Controles y Acciones', lang)}
-                              </span>
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center gap-2">
-                                  {unreadIds?.has(inq.id) && (
-                                    <button
-                                      type="button"
-                                      onClick={() => markInquirySeenHandler(inq.id)}
-                                      className="text-xs font-bold text-slate-600 hover:text-slate-900 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 transition cursor-pointer border border-slate-200"
-                                    >
-                                      ✓ {tPortal('Marcar visto', lang)}
-                                    </button>
+                        {/* PESTAÑA 3: 3. Recap & Charter Party */}
+                        {ownerInquiryActiveTab === 'recap_cp' && (
+                          <div className="space-y-5">
+                            {/* PANEL DE CIRCUITO CERRADO: NOMINACIÓN Y CHARTER PARTY (OWNER) */}
+                            {(() => {
+                              const currentWorkflow = currentWf || ownerWorkflowsMap?.[inq.id] || null;
+                              if (!currentWorkflow && !inq.isBrokerRfq && !inq.brokerFixtureId) return null;
+                              const wfStage = currentWorkflow?.workflow_stage || stage || 'PENDING';
+                              const isNominationReq = wfStage === 'SENT_TO_OWNER_FOR_RECAP' || (wfStage === 'CHARTERER_DETAILS_SUBMITTED' && inq.channel_mode === 'DIRECT');
+                              const isCpSentVerif = wfStage === 'CP_SENT_FOR_VERIFICATION';
+                              const isCpFinal = wfStage === 'CP_FINAL_ISSUED' || isFixed;
+                              const isOwnerVerif = Boolean(currentWorkflow?.owner_cp_verified_at);
+
+                              return (
+                                <div className="p-4 bg-gradient-to-br from-blue-50/60 to-white rounded-2xl border border-blue-200 shadow-xs space-y-3">
+                                  <div className="flex items-center justify-between border-b border-blue-100 pb-2 flex-wrap gap-2">
+                                    <div className="flex items-center gap-2">
+                                      <div className="w-6 h-6 rounded-md bg-blue-700 text-white flex items-center justify-center text-xs font-bold shrink-0">
+                                        <i className="fa-solid fa-ship"></i>
+                                      </div>
+                                      <div>
+                                        <h5 className="font-black text-xs text-slate-900 uppercase tracking-wider">
+                                          Circuito Cerrado: Nominación de Buque & Charter Party
+                                        </h5>
+                                        <p className="text-[10px] text-slate-500 font-medium">
+                                          Formalización legal y nominación de flota en SeaCharter
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => fetchWorkflowForOwnerInquiry(inq)}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition shadow-2xs cursor-pointer"
+                                        title="Actualizar estado del expediente en tiempo real"
+                                      >
+                                        <i className="fa-solid fa-arrows-rotate text-[9px] text-blue-600"></i>
+                                        <span>↻ Actualizar</span>
+                                      </button>
+                                      {currentWorkflow && (
+                                        <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold bg-blue-100 text-blue-900 border border-blue-300">
+                                          {stage} · v{currentWorkflow.version || 1}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* FASE: NOMINACIÓN REQUERIDA */}
+                                  {isNominationRequired && (
+                                    <div className="p-3.5 bg-amber-50 rounded-xl border border-amber-300 space-y-2.5">
+                                      <div className="flex items-center justify-between">
+                                        <span className="font-black text-xs text-amber-950 uppercase flex items-center gap-1.5">
+                                          <i className="fa-solid fa-bell text-amber-600"></i>
+                                          <span>Acción Requerida: Nominación Formal de Buque</span>
+                                        </span>
+                                        <span className="text-[9px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded">
+                                          Borrador Bróker Recibido
+                                        </span>
+                                      </div>
+                                      <p className="text-[11px] text-amber-900 leading-tight">
+                                        El bróker ha remitido los términos de la carga. Para proceder con el Fixture Recap definitivo, debes nominar el buque definitivo y confirmar tus datos societarios y bancarios.
+                                      </p>
+
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenNominateVesselModal(inq, currentWorkflow)}
+                                        data-solid-action="true"
+                                        style={{ color: '#ffffff', backgroundColor: '#2563eb', borderColor: '#1d4ed8' }}
+                                        className="sc-btn-solid-blue w-full py-2.5 px-3 rounded-xl !bg-blue-600 hover:!bg-blue-700 !text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+                                      >
+                                        <i className="fa-solid fa-ship"></i>
+                                        <span className="!text-white" style={{ color: '#ffffff' }}>Nominar Buque y Proponer Fixture Final</span>
+                                      </button>
+                                    </div>
                                   )}
-                                  {isPending && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleInquiryDecision(inq.id, 'REJECTED')}
-                                      className="px-2.5 py-1 text-xs rounded-lg whitespace-nowrap leading-none bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold transition cursor-pointer"
-                                    >
-                                      {tPortal('✕ Rechazar', lang)}
-                                    </button>
+
+                                  {/* FASE: CP_SENT_FOR_VERIFICATION */}
+                                  {isCpSentVerification && (
+                                    <div className="p-3.5 bg-white rounded-xl border border-blue-200 space-y-3">
+                                      <div className="flex items-center justify-between">
+                                        <span className="font-black text-xs text-blue-900 uppercase flex items-center gap-1.5">
+                                          <i className="fa-solid fa-file-contract text-blue-600"></i>
+                                          <span>Charter Party (GENCON 94) Emitida por el Bróker</span>
+                                        </span>
+                                        <span className="text-[9px] font-bold bg-blue-100 text-blue-800 px-2 py-0.5 rounded">
+                                          {isOwnerVerified ? 'Verificado por Armador OK' : 'Pendiente tu Verificación'}
+                                        </span>
+                                      </div>
+
+                                      {/* Visor amplio */}
+                                      {currentWorkflow?.charter_party_json?.editorState?.renderedHtml || currentWorkflow?.charter_party_json?.renderedHtml ? (
+                                        <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
+                                          <div
+                                            className="gencon-rendered-container w-full notranslate"
+                                            translate="no"
+                                            dangerouslySetInnerHTML={{
+                                              __html: stabilizeGenconHtml(currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml, currentWorkflow, inq)
+                                            }}
+                                          />
+                                        </div>
+                                      ) : (
+                                        <pre className="p-3.5 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner">
+                                          {currentWorkflow?.cp_document_text || 'Borrador de Charter Party emitido por el bróker.'}
+                                        </pre>
+                                      )}
+
+                                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const renderedHtml = currentWorkflow?.charter_party_json?.editorState?.renderedHtml || currentWorkflow?.charter_party_json?.renderedHtml;
+                                            printCleanGenconDocument({
+                                              html: renderedHtml,
+                                              text: currentWorkflow?.cp_document_text,
+                                              title: `SeaCharter Core PRO - Charter Party ${currentWorkflow?.charter_party_number || ''}`,
+                                              sealInfo: isCpFinalIssued ? {
+                                                isFinal: true,
+                                                cpNumber: currentWorkflow?.charter_party_number,
+                                                issuedAt: currentWorkflow?.cp_final_issued_at,
+                                                ownerVerifiedAt: currentWorkflow?.owner_cp_verified_at,
+                                                chartererVerifiedAt: currentWorkflow?.charterer_cp_verified_at,
+                                              } : null,
+                                            });
+                                          }}
+                                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                        >
+                                          <i className="fa-solid fa-print text-slate-600"></i>
+                                          <span>PDF / Imprimir</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOwnerVerifyCp(currentWorkflow?.id, true)}
+                                          disabled={isSubmittingOwnerAction || isOwnerVerified}
+                                          data-solid-action="true"
+                                          style={{ color: '#ffffff', backgroundColor: isOwnerVerified ? '#047857' : '#059669', borderColor: '#047857' }}
+                                          className={`sc-btn-solid-emerald flex-1 py-2 px-3 rounded-xl font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer ${
+                                            isOwnerVerified
+                                              ? '!bg-emerald-700 !text-white'
+                                              : '!bg-emerald-600 hover:!bg-emerald-700 !text-white'
+                                          }`}
+                                        >
+                                          <i className="fa-solid fa-certificate"></i>
+                                          <span className="!text-white" style={{ color: '#ffffff' }}>{isOwnerVerified ? '✓ Conforme Sellado' : '✅ Conforme con Charter Party'}</span>
+                                        </button>
+
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOwnerCorrectionRemarks('');
+                                            setOwnerCorrectionModalOpen(true);
+                                          }}
+                                          className="py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
+                                        >
+                                          <i className="fa-solid fa-pen-to-square text-rose-600"></i>
+                                          <span>✏️ Solicitar corrección</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* FASE: CP_FINAL_ISSUED */}
+                                  {isCpFinalIssued && (
+                                    <div className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-300 space-y-3">
+                                      <div className="flex items-center justify-between">
+                                        <div className="flex items-center gap-2">
+                                          <div className="w-6 h-6 rounded-md bg-emerald-600 text-white flex items-center justify-center text-xs">
+                                            <i className="fa-solid fa-circle-check"></i>
+                                          </div>
+                                          <div>
+                                            <h6 className="font-black text-xs text-emerald-950 uppercase">
+                                              FIXED · Charter Party Definitiva
+                                            </h6>
+                                            <span className="font-mono text-[10px] text-emerald-800 font-bold">
+                                              {currentWorkflow?.charter_party_number || inq.reference || 'CP Cerrada'}
+                                            </span>
+                                          </div>
+                                        </div>
+                                        <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-200 text-emerald-900">
+                                          Operación Cerrada
+                                        </span>
+                                      </div>
+
+                                      {currentWorkflow?.charter_party_json?.editorState?.renderedHtml || currentWorkflow?.charter_party_json?.renderedHtml ? (
+                                        <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
+                                          <div
+                                            className="gencon-rendered-container w-full notranslate"
+                                            translate="no"
+                                            dangerouslySetInnerHTML={{
+                                              __html: stabilizeGenconHtml(currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml, currentWorkflow, inq)
+                                            }}
+                                          />
+                                        </div>
+                                      ) : (
+                                        <pre className="p-3.5 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner">
+                                          {currentWorkflow?.cp_document_text || 'Charter Party Definitiva formalizada.'}
+                                        </pre>
+                                      )}
+
+                                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const renderedHtml = currentWorkflow?.charter_party_json?.editorState?.renderedHtml || currentWorkflow?.charter_party_json?.renderedHtml;
+                                            printCleanGenconDocument({
+                                              html: renderedHtml,
+                                              text: currentWorkflow?.cp_document_text,
+                                              title: `SeaCharter Core PRO - Charter Party Definitiva ${currentWorkflow?.charter_party_number || ''}`,
+                                              sealInfo: {
+                                                isFinal: true,
+                                                cpNumber: currentWorkflow?.charter_party_number,
+                                                issuedAt: currentWorkflow?.cp_final_issued_at,
+                                                ownerVerifiedAt: currentWorkflow?.owner_cp_verified_at,
+                                                chartererVerifiedAt: currentWorkflow?.charterer_cp_verified_at,
+                                              },
+                                            });
+                                          }}
+                                          className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs transition flex items-center gap-2 cursor-pointer shadow-sm"
+                                        >
+                                          <i className="fa-solid fa-print"></i>
+                                          <span>Ver / Imprimir Charter Party</span>
+                                        </button>
+
+                                        {currentWorkflow?.id && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDispatchEmailOwner(currentWorkflow.id)}
+                                            className="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
+                                          >
+                                            <i className="fa-regular fa-envelope text-emerald-700"></i>
+                                            <span>📧 Enviar copia por Email</span>
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  )}
+
+                                  {/* ESTADO INTERMEDIO O EN ESPERA CUANDO NO HAY ACCIÓN DIRECTA */}
+                                  {!isNominationRequired && !isCpSentVerification && !isCpFinalIssued && (
+                                    (!currentWorkflow || stage === 'PENDING' || stage === 'CHARTERER_DETAILS_SUBMITTED') ? (
+                                      (inq.status === 'PENDING' && !currentWorkflow) ? (
+                                        <div className="p-3.5 bg-amber-50/80 rounded-xl border border-amber-200 text-xs text-amber-900 space-y-1.5">
+                                          <div className="flex items-center gap-1.5 font-bold">
+                                            <i className="fa-solid fa-hourglass-start text-amber-600"></i>
+                                            <span>{tPortal('Pendiente de cotización del Armador', lang)}</span>
+                                          </div>
+                                          <p className="text-[11px] text-amber-800 leading-relaxed">
+                                            {tPortal('Solicitud recibida. Remite tu cotización o propuesta comercial para activar la tramitación del Fixture Recap con el Bróker.', lang)}
+                                          </p>
+                                        </div>
+                                      ) : (
+                                        <div className="p-3.5 bg-blue-50/80 rounded-xl border border-blue-200 text-xs text-blue-900 space-y-1.5">
+                                          <div className="flex items-center gap-1.5 font-bold">
+                                            <i className="fa-solid fa-clock text-blue-600"></i>
+                                            <span>{tPortal('Cotización en Tramitación', lang)}</span>
+                                          </div>
+                                          <p className="text-[11px] text-blue-800 leading-relaxed">
+                                            {tPortal('⏳ Cotización remitida al Bróker. Esperando que el Bróker envíe el borrador de Fixture Recap para proceder con la nominación formal del buque.', lang)}
+                                          </p>
+                                        </div>
+                                      )
+                                    ) : (
+                                      <div className="p-3.5 bg-purple-50/80 rounded-xl border border-purple-200 text-xs text-purple-900 space-y-1.5">
+                                        <div className="flex items-center gap-1.5 font-bold">
+                                          <i className="fa-solid fa-circle-check text-purple-600"></i>
+                                          <span>{tPortal('Nominación y Propuesta Transmitidas', lang)}</span>
+                                        </div>
+                                        <p className="text-[11px] text-purple-800 leading-relaxed">
+                                          {tPortal('✓ Propuesta y buque nominado enviados al Bróker. Esperando borrador de Charter Party (GENCON 94) para verificación.', lang)}
+                                        </p>
+                                      </div>
+                                    )
                                   )}
                                 </div>
+                              );
+                            })()}
 
-                                {/* Botón Bloquear / Desbloquear cargador */}
-                                {isBlocked ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUnblockShipper(inq)}
-                                    className="px-2.5 py-1 text-xs rounded-lg whitespace-nowrap leading-none bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                                    title="Desbloquear a este cargador para volver a ver sus solicitudes"
-                                  >
-                                    <span>🔓</span>
-                                    <span>{tPortal('Desbloquear', lang)}</span>
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleBlockShipper(inq)}
-                                    className="px-2.5 py-1 text-xs rounded-lg whitespace-nowrap leading-none bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                                    title="Bloquear permanentemente a este cargador"
-                                  >
-                                    <span>🚫</span>
-                                    <span>{tPortal('Bloquear cargador', lang)}</span>
-                                  </button>
-                                )}
+                            {/* 3. Contacto Directo del Cargador */}
+                            <div className="space-y-3">
+                              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                                <h4 className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
+                                  <span>🤝</span>
+                                  <span>{tPortal('3. Contacto Directo del Cargador', lang)}</span>
+                                </h4>
                               </div>
+
+                              {isContactUnlocked ? (
+                                (() => {
+                                  const charContact = inq.chartererContactSnapshot || {};
+                                  const companyName = charContact.companyName || inq.charterer_company_name || inq.client_name || inq.chartererName || currentWf?.charterer_legal_name || currentWf?.charterer_company_name;
+                                  const contactName = charContact.contactName || inq.chartererContactName || inq.client_contact_name || currentWf?.charterer_contact_name;
+                                  const contactEmail = charContact.email || inq.chartererEmail || inq.client_email || currentWf?.charterer_email || '';
+                                  const contactPhone = charContact.phone || inq.chartererPhone || inq.client_phone || currentWf?.charterer_phone || '';
+                                  const mailtoSubject = encodeURIComponent(`Fixture Recap: ${inq.cargoProduct || 'Cargo'} ${inq.cargoQtyMt || ''} MT ${inq.polName || ''} - ${inq.podName || ''}`);
+                                  const mailtoBody = encodeURIComponent(buildOwnerFixtureRecapText(inq));
+                                  const mailtoHref = contactEmail ? `mailto:${contactEmail}?subject=${mailtoSubject}&body=${mailtoBody}` : '#';
+                                  const hasDirectInfo = Boolean(companyName || contactEmail || contactPhone || contactName);
+
+                                  return (
+                                    <div className="bg-emerald-50/90 border-2 border-emerald-300 rounded-xl p-4 text-xs shadow-xs space-y-3">
+                                      <div className="flex items-center justify-between">
+                                        <span className="font-extrabold text-emerald-950 flex items-center gap-1.5 text-xs">
+                                          <span>🤝</span>
+                                          <span>{tPortal('Contacto Directo del Cargador', lang)}</span>
+                                        </span>
+                                        <span
+                                          data-solid-action="true"
+                                          style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                          className="sc-btn-solid-emerald px-2 py-0.5 rounded-full text-[10px] font-bold !bg-emerald-600 !text-white border border-emerald-700 uppercase tracking-wider"
+                                        >
+                                          <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Contacto Desbloqueado (NDA)', lang)}</span>
+                                        </span>
+                                      </div>
+
+                                      {hasDirectInfo ? (
+                                        <div className="bg-white/90 p-3 rounded-lg border border-emerald-200 text-slate-800 space-y-1.5">
+                                          <div className="font-bold text-slate-900 text-sm flex items-center justify-between">
+                                            <span>{companyName || 'Cargador Principal'}</span>
+                                            <span className="text-[10px] font-normal text-slate-500 font-mono">
+                                              {inq.contactUnlockedAt ? new Date(inq.contactUnlockedAt).toLocaleDateString() : ''}
+                                            </span>
+                                          </div>
+                                          {contactName && (
+                                            <div className="text-xs text-slate-600 flex items-center gap-1.5">
+                                              <span>👤 {contactName}</span>
+                                            </div>
+                                          )}
+                                          <div className="text-xs flex flex-wrap items-center gap-3 pt-1 border-t border-slate-100">
+                                            {contactEmail && (
+                                              <a
+                                                href={mailtoHref}
+                                                className="text-blue-600 hover:text-blue-800 underline font-medium flex items-center gap-1"
+                                              >
+                                                <span>✉️</span>
+                                                <span>{contactEmail}</span>
+                                              </a>
+                                            )}
+                                            {contactPhone && (
+                                              <a
+                                                href={`tel:${contactPhone}`}
+                                                className="text-emerald-700 hover:text-emerald-900 font-medium flex items-center gap-1"
+                                              >
+                                                <span>📞</span>
+                                                <span>{contactPhone}</span>
+                                              </a>
+                                            )}
+                                          </div>
+                                        </div>
+                                      ) : (
+                                        <div className="bg-white/90 p-3 rounded-lg border border-emerald-200 text-slate-700 italic text-[11px]">
+                                          {tPortal('Contacto desbloqueado · Pendiente de completar ficha por contraparte', lang)}
+                                        </div>
+                                      )}
+
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        {contactEmail ? (
+                                          <a
+                                            href={mailtoHref}
+                                            data-solid-action="true"
+                                            style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                            className="sc-btn-solid-emerald flex-1 py-1.5 px-3 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs whitespace-nowrap"
+                                          >
+                                            <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Enviar Fixture Recap por Email', lang)}</span>
+                                          </a>
+                                        ) : null}
+                                        <button
+                                          type="button"
+                                          onClick={() => handleCopyChartererDetails(inq)}
+                                          className="py-1.5 px-3 bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100/50 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                                        >
+                                          {copiedChartererId === inq.id && <span>✓ </span>}
+                                          <span>{copiedChartererId === inq.id ? tPortal('Datos copiados al portapapeles', lang) : tPortal('Copiar datos', lang)}</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })()
+                              ) : (
+                                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-500">
+                                  <p>{tPortal('El contacto directo se desbloqueará una vez que ambas partes acepten la cotización.', lang)}</p>
+                                </div>
+                              )}
                             </div>
+                          </div>
+                        )}
+
+                        {/* Barra de Control Discreta al Pie */}
+                        <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs flex flex-wrap items-center justify-between gap-2 mt-4">
+                          <div className="flex items-center gap-2">
+                            {unreadIds?.has(inq.id) && (
+                              <button
+                                type="button"
+                                onClick={() => markInquirySeenHandler(inq.id)}
+                                className="text-xs font-bold text-slate-600 hover:text-slate-900 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 transition cursor-pointer border border-slate-200"
+                              >
+                                ✓ {tPortal('Marcar visto', lang)}
+                              </button>
+                            )}
+                            {isPending && (
+                              <button
+                                type="button"
+                                onClick={() => handleInquiryDecision(inq.id, 'REJECTED')}
+                                className="px-2.5 py-1 text-xs rounded-lg whitespace-nowrap leading-none bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold transition cursor-pointer"
+                              >
+                                {tPortal('✕ Rechazar', lang)}
+                              </button>
+                            )}
+                          </div>
+
+                          <div>
+                            {isBlocked ? (
+                              <button
+                                type="button"
+                                onClick={() => handleUnblockShipper(inq)}
+                                className="px-2.5 py-1 text-xs rounded-lg whitespace-nowrap leading-none bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                title="Desbloquear a este cargador para volver a ver sus solicitudes"
+                              >
+                                <span>🔓</span>
+                                <span>{tPortal('Desbloquear', lang)}</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleBlockShipper(inq)}
+                                className="px-2.5 py-1 text-xs rounded-lg whitespace-nowrap leading-none bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                title="Bloquear permanentemente a este cargador"
+                              >
+                                <span>🚫</span>
+                                <span>{tPortal('Bloquear cargador', lang)}</span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -8309,14 +9065,14 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {voyages.length === 0 ? (
+                      {mergedVoyages.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="p-8 text-center text-slate-400 font-semibold">
                             No hay contratos registrados para esta organización.
                           </td>
                         </tr>
                       ) : (
-                        voyages.map((voy) => (
+                        mergedVoyages.map((voy) => (
                           <tr key={voy.id} className="hover:bg-slate-50/80 transition">
                             <td className="p-4 font-mono font-bold text-blue-600">{voy.contract_ref}</td>
                             <td className="p-4">
@@ -8349,9 +9105,45 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                             </td>
                             <td className="p-4 text-right">
                               <div className="flex items-center justify-end gap-2">
+                                {voy.inquiry_id && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setActiveTab('vetting');
+                                      setSelectedInquiryId(voy.inquiry_id);
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold transition cursor-pointer text-[11px] shadow-2xs whitespace-nowrap"
+                                  >
+                                    Abrir Expediente
+                                  </button>
+                                )}
+                                {voy.workflow && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const wf = voy.workflow;
+                                      const renderedHtml = wf.charter_party_json?.editorState?.renderedHtml || wf.charter_party_json?.renderedHtml;
+                                      printCleanGenconDocument({
+                                        html: renderedHtml,
+                                        text: wf.cp_document_text,
+                                        title: `SeaCharter Core PRO - Charter Party ${wf.charter_party_number || voy.contract_ref}`,
+                                        sealInfo: {
+                                          isFinal: true,
+                                          cpNumber: wf.charter_party_number || voy.contract_ref,
+                                          issuedAt: wf.cp_final_issued_at,
+                                          ownerVerifiedAt: wf.owner_cp_verified_at,
+                                          chartererVerifiedAt: wf.charterer_cp_verified_at,
+                                        },
+                                      });
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold transition cursor-pointer text-[11px] shadow-2xs whitespace-nowrap"
+                                  >
+                                    Ver C/P PDF
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() => navigateToTrackingVoyage(voy.contract_ref, 'executive')}
+                                  onClick={() => handleOpenTrackingForVoyage(voy, 'executive')}
                                   className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 text-slate-800 hover:text-blue-700 border border-slate-200 font-bold transition cursor-pointer text-[11px] shadow-2xs whitespace-nowrap"
                                 >
                                   Dashboard &amp; Plancha
@@ -8384,7 +9176,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                     <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
                       <span>{tPortal('Historial de Recaps de Fletamento', lang)}</span>
                       <span className="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-mono">
-                        {ownerRecapsList.length}
+                        {mergedOwnerRecaps.length}
                       </span>
                     </h2>
                     <p className="text-xs text-slate-500">
@@ -8398,7 +9190,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                 </div>
               </header>
 
-              {ownerRecapsList.length === 0 ? (
+              {mergedOwnerRecaps.length === 0 ? (
                 <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-3 shadow-xs">
                   <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 mx-auto flex items-center justify-center text-xl">
                     <i className="fa-regular fa-folder-open"></i>
@@ -8412,7 +9204,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {ownerRecapsList.map((recap) => {
+                  {mergedOwnerRecaps.map((recap) => {
                     const isFinal = recap.mode === 'final';
                     const dateLabel = recap.created_at ? new Date(recap.created_at).toLocaleString() : 'Fecha N/D';
 
@@ -8446,6 +9238,42 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           </div>
 
                           <div className="flex items-center gap-2">
+                            {recap.inquiry_id && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveTab('vetting');
+                                  setSelectedInquiryId(recap.inquiry_id);
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border border-blue-200"
+                              >
+                                <span>Abrir Expediente</span>
+                              </button>
+                            )}
+                            {(recap.workflow || recap.charter_party_number) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const wf = recap.workflow || ownerWorkflowsMap?.[recap.inquiry_id];
+                                  const renderedHtml = wf?.charter_party_json?.editorState?.renderedHtml || wf?.charter_party_json?.renderedHtml;
+                                  printCleanGenconDocument({
+                                    html: renderedHtml,
+                                    text: wf?.cp_document_text || recap.recap_text,
+                                    title: `SeaCharter Core PRO - Charter Party ${wf?.charter_party_number || recap.charter_party_number || recap.reference}`,
+                                    sealInfo: {
+                                      isFinal: true,
+                                      cpNumber: wf?.charter_party_number || recap.charter_party_number || recap.reference,
+                                      issuedAt: wf?.cp_final_issued_at,
+                                      ownerVerifiedAt: wf?.owner_cp_verified_at,
+                                      chartererVerifiedAt: wf?.charterer_cp_verified_at,
+                                    },
+                                  });
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border border-emerald-200"
+                              >
+                                <span>Ver C/P PDF</span>
+                              </button>
+                            )}
                             <span className="text-[11px] text-slate-400 font-medium">
                               {dateLabel}
                             </span>
@@ -8484,7 +9312,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           <div>
                             <span className="text-[10px] text-slate-400 font-bold uppercase block">{tPortal('Flete Acordado', lang)}</span>
                             <span className="font-bold text-emerald-700 font-mono">
-                              ${recap.freight_rate_usd != null ? recap.freight_rate_usd : '-'} {recap.rate_basis || 'USD/MT'}
+                              {Number.isFinite(Number(recap.freight_rate_usd)) && Number(recap.freight_rate_usd) > 0
+                                ? `$${Number(recap.freight_rate_usd).toFixed(2)} ${recap.rate_basis || 'USD/MT'}`
+                                : 'Según C/P'}
                             </span>
                           </div>
                           <div>
