@@ -40894,12 +40894,15 @@ function createRouteAnchorElement(type) {
                     // 4. Toasts del sistema (.sc-toast, #toast-container)
                     if (
                         e.target.closest('#view-shipper') ||
+                        e.target.closest('#shipper-portal-root') ||
                         e.target.closest('#plan-upgrade-modal-root') ||
                         e.target.closest('#databridge-charterer-pro-modal') ||
                         e.target.closest('#company-settings') ||
                         e.target.closest('#company-settings-open') ||
                         e.target.closest('[data-allow-charterer-60]') ||
                         e.target.closest('[data-plan-gate-exempt]') ||
+                        e.target.closest('[data-recap-action]') ||
+                        e.target.closest('[data-cp-action]') ||
                         e.target.closest('#seacharter-notification-host-root') ||
                         e.target.closest('#seacharter-modal-overlay') ||
                         e.target.closest('#seacharter-modal-card') ||
@@ -40912,6 +40915,12 @@ function createRouteAnchorElement(type) {
                         e.target.closest('.sc-toast') ||
                         e.target.closest('.sc-app-toast')
                     ) {
+                        return;
+                    }
+
+                    // Acciones contractuales de circuito cerrado de cargas propias (Recap y C/P) están 100% permitidas en el Plan 60 €
+                    const targetBtnText = (e.target.textContent || '').trim();
+                    if (/Aceptar\s+(Fixture\s+)?Recap|Solicitar\s+ajuste|Charter\s+Party|Conforme\s+con\s+Charter|Detalles\s+C\/P/i.test(targetBtnText)) {
                         return;
                     }
 

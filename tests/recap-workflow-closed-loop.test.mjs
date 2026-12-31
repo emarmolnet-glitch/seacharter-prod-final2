@@ -3,9 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import esbuild from 'esbuild';
 
-// Transpile TypeScript shared generator for runtime unit testing
-const generatorTsSource = readFileSync(new URL('../netlify/functions/_shared/charter-party-generator.ts', import.meta.url), 'utf8');
-const generatorJs = esbuild.transformSync(generatorTsSource, { loader: 'ts', format: 'esm' }).code;
+// Transpile and bundle TypeScript shared generator for runtime unit testing
+const bundleResult = esbuild.buildSync({
+  entryPoints: [new URL('../netlify/functions/_shared/charter-party-generator.ts', import.meta.url).pathname],
+  bundle: true,
+  format: 'esm',
+  write: false,
+});
+const generatorJs = bundleResult.outputFiles[0].text;
 const { buildCharterPartyDocument, buildEmailPayload } = await import(
   'data:text/javascript;base64,' + Buffer.from(generatorJs).toString('base64')
 );
@@ -306,4 +311,403 @@ test('17. Structured recap_text is generated with vessel, route, rates and terms
   assert.match(recapWorkflowFuncSource, /FINAL FIXTURE RECAP \(CLEAN \/ FIXED\)/);
   assert.match(recapWorkflowFuncSource, /DIGITAL SEAL & CONFIRMATION/);
   assert.match(recapWorkflowFuncSource, /current\.cp_document_text/);
+});
+
+test('18. buildCharterPartyDocument hydrates real direct-channel inquiry/org data and renders canonical HTML without calculator placeholders', () => {
+  const directInquiry = {
+    id: 'inq-direct-9988',
+    reference: 'INQ-2026-VAL-SKI',
+    vessel_name: 'ARKLOW ARCHER',
+    vessel_imo: '9432109',
+    vessel_dwt: 8543,
+    vessel_flag: 'Ireland',
+    vessel_class: 'Bureau Veritas (BV)',
+    vessel_built: 2018,
+    pol: 'Valencia, Spain',
+    pod: 'Skikda, Algeria',
+    cargo_product: 'Wheat in Bulk',
+    cargo_qty_mt: 7500,
+    freight_rate: 34.50,
+    freight_terms: 'FIOST',
+    demurrage_rate: 5500,
+    despatch_rate: 2750,
+    client_name: 'Agro Import Skikda SPA',
+    ownerContactSnapshot: {
+      companyName: 'Arklow Shipping Ltd',
+      taxId: 'IE1234567A',
+      address: 'North Quay, Arklow, Co. Wicklow, Ireland',
+      email: 'chartering@arklow.ie',
+      phone: '+353 402 39901',
+    },
+  };
+
+  const directWorkflow = {
+    id: 'wf-direct-001',
+    fixture_id: null,
+    inquiry_id: directInquiry.id,
+    channel_mode: 'DIRECT',
+    workflow_stage: 'CP_SENT_FOR_VERIFICATION',
+    final_recap_json: {
+      vesselName: 'ARKLOW ARCHER',
+      pol: 'Valencia, Spain',
+      pod: 'Skikda, Algeria',
+      freightRateUsd: 34.50,
+      freightTerms: 'FIOST',
+      demurrageRateUsd: 5500,
+      despatchRateUsd: 2750,
+      laycanStart: '2026-12-28',
+      laycanEnd: '2027-01-05',
+    },
+  };
+
+  const doc = buildCharterPartyDocument({
+    workflow: directWorkflow,
+    inquiry: directInquiry,
+  });
+
+  assert.ok(doc.renderedHtml, 'Should return renderedHtml in CharterPartyDocumentResult');
+  assert.ok(doc.charterPartyJson.renderedHtml, 'Should store renderedHtml in charterPartyJson');
+
+  // Assert hydrated values
+  assert.match(doc.renderedHtml, /ARKLOW ARCHER/);
+  assert.match(doc.renderedHtml, /9432109/);
+  assert.match(doc.renderedHtml, /8,543\s*MT/i);
+  assert.match(doc.renderedHtml, /Valencia/);
+  assert.match(doc.renderedHtml, /Skikda/);
+  assert.match(doc.renderedHtml, /Wheat in Bulk/);
+  assert.match(doc.renderedHtml, /7,500\s*MT/);
+  assert.match(doc.renderedHtml, /USD\s*34\.50/);
+  assert.match(doc.renderedHtml, /USD\s*5,500/);
+  assert.match(doc.renderedHtml, /Direct Deal \(No Broker\)/i);
+  assert.match(doc.renderedHtml, /Arklow Shipping Ltd/);
+
+  // STRICT ANTI-REGRESSION: No dummy calculator placeholders
+  assert.doesNotMatch(doc.renderedHtml, /04 June 2026/);
+  assert.doesNotMatch(doc.renderedHtml, /CHARTERING DESK/);
+  assert.doesNotMatch(doc.renderedHtml, /0 mt \(\)/);
+  assert.doesNotMatch(doc.renderedHtml, /USD 0\.00 FIO/);
+  assert.doesNotMatch(doc.renderedHtml, /USD 0 pdpr/);
+  assert.doesNotMatch(doc.renderedHtml, /Class:\s*Desconocido/i);
+  assert.doesNotMatch(doc.renderedHtml, /DWT:\s*0\s*mt/i);
+});
+
+test('19. stabilizeGenconHtml synthesizes canonical BIMCO GENCON 94 HTML with hydrated data and scrubs legacy dummy text', async () => {
+  const { stabilizeGenconHtml } = await import('../src/utils/genconPrintHelper.mjs');
+
+  const inq = {
+    reference: 'INQ-DIRECT-7711',
+    vessel_name: 'M/V CELTIC VOYAGER',
+    vessel_imo: '9512345',
+    vessel_dwt: 4500,
+    pol: 'Castellon',
+    pod: 'Bizerte',
+    cargo_product: 'Ceramic Tiles in Crates',
+    cargo_qty_mt: 3800,
+    freight_rate: 42.00,
+    freight_terms: 'FLT',
+    demurrage_rate: 4000,
+  };
+
+  const wf = {
+    charter_party_number: 'CP-2026-7711',
+    channel_mode: 'DIRECT',
+    final_recap_json: {
+      vesselName: 'M/V CELTIC VOYAGER',
+      vesselImo: '9512345',
+      pol: 'Castellon',
+      pod: 'Bizerte',
+      freightRateUsd: 42.00,
+      freightTerms: 'FLT',
+      demurrageRateUsd: 4000,
+    },
+  };
+
+  // Case A: When rawHtml is empty, synthesize canonical BIMCO HTML
+  const synthesized = stabilizeGenconHtml('', wf, inq, null);
+  assert.match(synthesized, /RECOMMENDED VOYAGE CHARTER PARTY/);
+  assert.match(synthesized, /M\/V CELTIC VOYAGER/);
+  assert.match(synthesized, /9512345/);
+  assert.match(synthesized, /Castellon/);
+  assert.match(synthesized, /Bizerte/);
+  assert.match(synthesized, /USD\s*42\.00/);
+  assert.match(synthesized, /USD\s*4,000/);
+  assert.doesNotMatch(synthesized, /04 June 2026/);
+  assert.doesNotMatch(synthesized, /0 mt \(\)/);
+  assert.doesNotMatch(synthesized, /USD 0\.00 FIO/);
+
+  // Case B: When rawHtml contains legacy unhydrated dummy placeholders, scrub and replace
+  const legacyHtml = `
+    <div class="gencon-box-layout">
+      <div class="box">Vessel: M/V CELTIC VOYAGER (Class: Desconocido, DWT: 0 mt (Desconocido))</div>
+      <div class="box">Date: 04 June 2026</div>
+      <div class="box">Cargo: 0 mt ()</div>
+      <div class="box">Freight: USD 0.00 FIO</div>
+      <div class="box">Demurrage: USD 0 pdpr</div>
+    </div>
+  `;
+  const cleaned = stabilizeGenconHtml(legacyHtml, wf, inq, null);
+  assert.doesNotMatch(cleaned, /04 June 2026/);
+  assert.doesNotMatch(cleaned, /0 mt \(\)/);
+  assert.doesNotMatch(cleaned, /USD 0\.00 FIO/);
+  assert.doesNotMatch(cleaned, /USD 0 pdpr/);
+  assert.doesNotMatch(cleaned, /DWT:\s*0\s*mt/i);
+});
+
+test('20. Anti-hardcoding: buildCharterPartyDocument and stabilizeGenconHtml render distinct voyage (BALTIC TRADER Bilbao->Rotterdam) without any test fallbacks', async () => {
+  const { stabilizeGenconHtml } = await import('../src/utils/genconPrintHelper.mjs');
+
+  const distinctInquiry = {
+    id: 'inq-baltic-001',
+    vessel_name: 'BALTIC TRADER',
+    vessel_imo: '9123456',
+    vessel_dwt: 6100,
+    pol_name: 'Bilbao, Spain',
+    pod_name: 'Rotterdam, Netherlands',
+    cargo_product: 'Steel Billets',
+    cargo_qty_mt: 5200,
+    freight_terms: 'FIOST',
+    counter_offer_rate: 19.75,
+    owner_contact_snapshot: {
+      companyName: 'Baltic Shipping Line AS',
+      taxId: 'EE100234567',
+    },
+    charterer_contact_snapshot: {
+      companyName: 'Iberia Steel Trading S.A.',
+      taxId: 'ESA12345678',
+    },
+  };
+
+  const distinctWorkflow = {
+    id: 'wf-baltic-001',
+    charter_party_number: 'CP-2026-BALTIC-01',
+    channel_mode: 'DIRECT',
+    workflow_stage: 'CP_SENT_FOR_VERIFICATION',
+    final_recap_json: {
+      vesselName: 'M/V BALTIC TRADER',
+      vesselImo: '9123456',
+      pol: 'Bilbao, Spain',
+      pod: 'Rotterdam, Netherlands',
+      freightRateUsd: 19.75,
+      freightTerms: 'FIOST',
+      cargoProduct: 'Steel Billets',
+      cargoQtyMt: 5200,
+      dwt: 6100,
+    },
+  };
+
+  // 1. Backend Generator
+  const doc = buildCharterPartyDocument({
+    workflow: distinctWorkflow,
+    inquiry: distinctInquiry,
+  });
+
+  assert.match(doc.renderedHtml, /BALTIC TRADER/);
+  assert.match(doc.renderedHtml, /9123456/);
+  assert.match(doc.renderedHtml, /6,100\s*mt/i);
+  assert.match(doc.renderedHtml, /Bilbao/);
+  assert.match(doc.renderedHtml, /Rotterdam/);
+  assert.match(doc.renderedHtml, /Steel Billets/);
+  assert.match(doc.renderedHtml, /5,200\s*MT/);
+  assert.match(doc.renderedHtml, /USD\s*19\.75/);
+  assert.match(doc.renderedHtml, /Owners' Agents \/ TBN/);
+
+  // STRICT ANTI-REGRESSION: Never invent unrelated fallback vessels, ports, or rates
+  assert.doesNotMatch(doc.renderedHtml, /ARKLOW ARCHER/);
+  assert.doesNotMatch(doc.renderedHtml, /9321456/);
+  assert.doesNotMatch(doc.renderedHtml, /Valencia/);
+  assert.doesNotMatch(doc.renderedHtml, /Skikda/);
+  assert.doesNotMatch(doc.renderedHtml, /28\.50/);
+  assert.doesNotMatch(doc.renderedHtml, /8543/);
+  assert.doesNotMatch(doc.renderedHtml, /8500/);
+
+  // 2. Frontend Stabilizer
+  const screenHtml = stabilizeGenconHtml('', distinctWorkflow, distinctInquiry, null);
+  assert.match(screenHtml, /BALTIC TRADER/);
+  assert.match(screenHtml, /9123456/);
+  assert.match(screenHtml, /Bilbao/);
+  assert.match(screenHtml, /Rotterdam/);
+  assert.match(screenHtml, /USD\s*19\.75/);
+  assert.doesNotMatch(screenHtml, /ARKLOW ARCHER/);
+  assert.doesNotMatch(screenHtml, /9321456/);
+  assert.doesNotMatch(screenHtml, /Valencia/);
+  assert.doesNotMatch(screenHtml, /Skikda/);
+  assert.doesNotMatch(screenHtml, /28\.50/);
+});
+
+test('21. Anti-hardcoding: empty/incomplete record defaults to neutral maritime markers (TBN / As agreed) and NEVER invents dummy data', async () => {
+  const { stabilizeGenconHtml } = await import('../src/utils/genconPrintHelper.mjs');
+
+  const emptyWorkflow = {
+    id: 'wf-empty-001',
+    channel_mode: 'DIRECT',
+  };
+  const emptyInquiry = {};
+
+  // 1. Backend Generator
+  const doc = buildCharterPartyDocument({
+    workflow: emptyWorkflow,
+    inquiry: emptyInquiry,
+  });
+
+  assert.match(doc.renderedHtml, /M\/V TBN/);
+  assert.match(doc.renderedHtml, /IMO TBN/);
+  assert.match(doc.renderedHtml, /1 Safe Port POL/);
+  assert.match(doc.renderedHtml, /1 Safe Port POD/);
+  assert.match(doc.renderedHtml, /As agreed/);
+  assert.match(doc.renderedHtml, /As per Fixture Recap/);
+  assert.match(doc.renderedHtml, /Owners' Agents \/ TBN/);
+
+  // STRICT ANTI-REGRESSION: Absolutely zero hardcoded test data
+  assert.doesNotMatch(doc.renderedHtml, /ARKLOW ARCHER/);
+  assert.doesNotMatch(doc.renderedHtml, /9321456/);
+  assert.doesNotMatch(doc.renderedHtml, /Valencia/);
+  assert.doesNotMatch(doc.renderedHtml, /Skikda/);
+  assert.doesNotMatch(doc.renderedHtml, /28\.50/);
+  assert.doesNotMatch(doc.renderedHtml, /8543/);
+  assert.doesNotMatch(doc.renderedHtml, /8500/);
+
+  // 2. Frontend Stabilizer
+  const screenHtml = stabilizeGenconHtml('', emptyWorkflow, emptyInquiry, null);
+  assert.match(screenHtml, /M\/V TBN/);
+  assert.match(screenHtml, /1 Safe Port POL/);
+  assert.match(screenHtml, /1 Safe Port POD/);
+  assert.match(screenHtml, /As agreed per Fixture Recap/);
+  assert.match(screenHtml, /Owners' Agents \/ TBN/);
+
+  assert.doesNotMatch(screenHtml, /ARKLOW ARCHER/);
+  assert.doesNotMatch(screenHtml, /9321456/);
+  assert.doesNotMatch(screenHtml, /Valencia/);
+  assert.doesNotMatch(screenHtml, /Skikda/);
+  assert.doesNotMatch(screenHtml, /28\.50/);
+  assert.doesNotMatch(screenHtml, /8543/);
+  assert.doesNotMatch(screenHtml, /8500/);
+});
+
+test('22. Complete GENCON 94 Editor Clauses, canonical section order (PART I -> PART II -> PART III), single signature, and Direct branding', async () => {
+  const {
+    generateBimcoGencon94Html,
+    stabilizeGenconHtml,
+    buildFormalSignatureBlock,
+    replaceSignaturePageCleanly,
+  } = await import('../src/utils/genconPrintHelper.mjs');
+
+  const directWorkflow = {
+    id: 'wf-direct-cp-2026-26',
+    charter_party_number: 'CP-2026-26',
+    channel_mode: 'DIRECT',
+    workflow_stage: 'CP_SENT_FOR_VERIFICATION',
+    final_recap_json: {
+      vesselName: 'M/V MEDITERRANEAN SKY',
+      vesselImo: '9876543',
+      pol: 'Tarragona, Spain',
+      pod: 'Casablanca, Morocco',
+      freightRateUsd: 22.00,
+      freightTerms: 'FIOST',
+      cargoProduct: 'Wheat in Bulk',
+      cargoQtyMt: 6500,
+      riderClauses: [
+        'Hold cleanliness certificate required prior to loading.',
+        'BIMCO War Risks (CONWARTIME 2004) clause incorporated.',
+      ],
+    },
+  };
+
+  const directInquiry = {
+    id: 'inq-cp-2026-26',
+    vessel_name: 'MEDITERRANEAN SKY',
+    vessel_imo: '9876543',
+    pol_name: 'Tarragona, Spain',
+    pod_name: 'Casablanca, Morocco',
+  };
+
+  // 1. Generate HTML from backend
+  const backendDoc = buildCharterPartyDocument({
+    workflow: directWorkflow,
+    inquiry: directInquiry,
+  });
+  const backendHtml = backendDoc.renderedHtml;
+
+  // 2. Generate HTML from frontend
+  const frontendHtml = generateBimcoGencon94Html(directWorkflow, directInquiry, null);
+
+  for (const [label, html] of [['Backend HTML', backendHtml], ['Frontend HTML', frontendHtml]]) {
+    // (a) Complete real Editor clauses present (not the 15-clause summary)
+    assert.match(html, /PART II - "GENCON" CHARTER/i, `${label} must have Part II title`);
+    assert.match(html, /1\.\s*Voyage\./i, `${label} must have Clause 1. Voyage`);
+    assert.match(html, /2\.\s*Owners'\s*Responsibility\s*Clause\./i, `${label} must have Clause 2. Owners Responsibility`);
+    assert.match(html, /4\.\s*Payment\s*of\s*Freight\./i, `${label} must have Clause 4. Payment of Freight`);
+    assert.match(html, /5\.\s*Loading\/Discharging\./i, `${label} must have Clause 5. Loading/Discharging`);
+    assert.match(html, /6\.\s*Laytime\./i, `${label} must have Clause 6. Laytime`);
+    assert.match(html, /16\.\s*General\s*Strike\s*Clause\./i, `${label} must have Clause 16. General Strike Clause`);
+    assert.match(html, /17\.\s*War\s*Risks\s*\("Voywar\s*1993"\)\./i, `${label} must have Clause 17. War Risks (Voywar 1993)`);
+    assert.match(html, /18\.\s*General\s*Ice\s*Clause\./i, `${label} must have Clause 18. General Ice Clause`);
+    assert.match(html, /19\.\s*Law\s*and\s*Arbitration\./i, `${label} must have Clause 19. Law and Arbitration`);
+
+    // Part III and custom rider clauses
+    assert.match(html, /PART III - SPECIAL &amp; RIDER CLAUSES/i, `${label} must have Part III title`);
+    assert.match(html, /Hold cleanliness certificate required prior to loading/i, `${label} must include custom rider clause`);
+    assert.match(html, /BIMCO War Risks \(CONWARTIME 2004\)/i, `${label} must include custom rider clause`);
+
+    // (b) Canonical section order: PART I -> PART II -> CONTRACT ADDENDUM -> PART III -> SIGNATURES
+    const p1Idx = html.indexOf('PART I');
+    const p2Idx = html.indexOf('PART II');
+    const addendumIdx = html.indexOf('CONTRACT ADDENDUM');
+    const p3Idx = html.indexOf('PART III');
+    const sigIdx = html.indexOf('FOR AND ON BEHALF OF THE OWNERS');
+
+    assert.ok(p1Idx !== -1, `${label} must contain PART I`);
+    assert.ok(p2Idx !== -1, `${label} must contain PART II`);
+    assert.ok(addendumIdx !== -1, `${label} must contain CONTRACT ADDENDUM`);
+    assert.ok(p3Idx !== -1, `${label} must contain PART III`);
+    assert.ok(sigIdx !== -1, `${label} must contain signatures`);
+
+    assert.ok(p1Idx < p2Idx, `${label}: PART I must precede PART II`);
+    assert.ok(p2Idx < addendumIdx, `${label}: PART II must precede CONTRACT ADDENDUM`);
+    assert.ok(addendumIdx < p3Idx, `${label}: CONTRACT ADDENDUM must precede PART III`);
+    assert.ok(p3Idx < sigIdx, `${label}: PART III must precede Signatures`);
+
+    // (c) Exactly ONE signature block
+    const sigMatches = html.match(/FOR AND ON BEHALF OF THE OWNERS/g) || [];
+    assert.equal(sigMatches.length, 1, `${label} must contain exactly ONE signature block, got ${sigMatches.length}`);
+
+    // (d) In DIRECT channel, never display SeaCharter Core PRO Broker Desk
+    assert.match(html, /ARRANGED THROUGH:\s*<strong>Direct Deal \(No Broker\)<\/strong>/i, `${label} must show Direct Deal in signature footer`);
+    assert.doesNotMatch(html, /SeaCharter Core PRO Broker Desk/i, `${label} must not contain SeaCharter Desk branding in Direct channel`);
+
+    // (e) Part III hydration: No empty DOM gaps and no duplicate clause numbers
+    assert.doesNotMatch(html, /lbl-vessel">\s*<\/strong>/, `${label} must not contain empty lbl-vessel tag`);
+    assert.doesNotMatch(html, /lbl-dwt">\s*<\/span>/, `${label} must not contain empty lbl-dwt tag`);
+    assert.doesNotMatch(html, /Loading:\s*,\s*Discharging:\s*per weather/i, `${label} must not contain empty laytime gap`);
+    assert.doesNotMatch(html, /Loading Agent:\s*\.\s*Discharging Agent:\s*\./i, `${label} must not contain empty agents gap`);
+
+    // Ensure Clause 20 is NOT duplicated and custom riders are numbered from 52 onwards
+    const clause20Matches = html.match(/<strong>\s*20\.\s*Discrepancy/gi) || [];
+    assert.equal(clause20Matches.length, 1, `${label} must have exactly one Clause 20. Discrepancy`);
+    assert.match(html, /<strong>\s*52\.\s*Rider\s*Clause:\s*<\/strong>\s*Hold cleanliness/i, `${label} must number first custom rider as 52`);
+    assert.match(html, /<strong>\s*53\.\s*Rider\s*Clause:\s*<\/strong>\s*BIMCO War Risks/i, `${label} must number second custom rider as 53`);
+  }
+
+  // (e) replaceSignaturePageCleanly never duplicates signatures
+  const generatedSig = buildFormalSignatureBlock({
+    ownerName: 'Owners TBA',
+    chartererName: 'Charterers TBA',
+    cpRef: 'CP-2026-26',
+    brokerName: 'Direct Deal (No Broker)',
+    isDirect: true,
+  });
+  const afterReplace = replaceSignaturePageCleanly(frontendHtml, generatedSig);
+  const afterMatches = afterReplace.match(/FOR AND ON BEHALF OF THE OWNERS/g) || [];
+  assert.equal(afterMatches.length, 1, `replaceSignaturePageCleanly must not duplicate signatures, got ${afterMatches.length}`);
+
+  // (f) stabilizeGenconHtml preserves custom edited HTML from EditorState without discarding it
+  const customEditorHtml = `
+    <div id="gc-print-view">
+      <div class="header">RECOMMENDED VOYAGE CHARTER PARTY</div>
+      <div class="p1">PART I - SPECIAL CONDITIONS (BOX LAYOUT)</div>
+      <div class="p2">PART II - "GENCON" CHARTER</div>
+      <p>CUSTOM EDIT: All dunnage costs for Charterers account with strict tally verification.</p>
+    </div>
+  `;
+  const stabilized = stabilizeGenconHtml(customEditorHtml, directWorkflow, directInquiry, null);
+  assert.match(stabilized, /CUSTOM EDIT: All dunnage costs for Charterers account/);
 });

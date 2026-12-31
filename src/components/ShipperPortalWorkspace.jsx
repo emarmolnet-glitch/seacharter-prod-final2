@@ -2337,7 +2337,10 @@ Departamento de Fletamentos
           [selectedShipperInquiryId]: res.workflow,
         }));
       }
-      notifySuccess('Fixture Recap aceptado con éxito. El bróker procederá con la emisión de la Charter Party GENCON 94.', 'Recap Aceptado');
+      const inq = selectedShipperInquiry;
+      const isDirect = res?.workflow?.channel_mode === 'DIRECT' || (!inq?.broker_fixture_id && !inq?.brokerFixtureId && res?.workflow?.channel_mode !== 'BROKER');
+      const party = isDirect ? 'El Armador' : 'El bróker';
+      notifySuccess(`Fixture Recap aceptado con éxito. ${party} procederá con la emisión de la Charter Party GENCON 94.`, 'Recap Aceptado');
     } catch (err) {
       console.error('[ShipperPortal] Error accepting recap:', err);
       notifyError('Error al aceptar recap: ' + err.message, 'Error en Recap');
@@ -4249,6 +4252,8 @@ Departamento de Fletamentos
                                         type="button"
                                         onClick={() => handleOpenChartererDetailsModal(inq)}
                                         data-solid-action="true"
+                                        data-plan-gate-exempt="true"
+                                        data-allow-charterer-60="true"
                                         style={{ width: '100%', color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857', whiteSpace: 'nowrap' }}
                                         className="sc-btn-solid-emerald w-full px-4 py-2.5 rounded-xl text-xs font-black !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-xs transition flex items-center justify-center gap-2 cursor-pointer text-center"
                                         title="Contactar Bróker / Enviar Detalles de Carga"
@@ -4284,31 +4289,84 @@ Departamento de Fletamentos
                                       </div>
                                     </>
                                   ) : (
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <a
-                                        href={`mailto:${inq.ownerContactSnapshot?.email || ''}?subject=${encodeURIComponent(`[SeaCharter Core PRO] Fixture Recap - ${inq.polName} / ${inq.podName} - ${inq.cargoQtyMt} MT`)}&body=${encodeURIComponent(buildFixtureRecapText(inq))}`}
-                                        data-solid-action="true"
-                                        style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                        className="sc-btn-solid-emerald flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer text-center whitespace-nowrap"
-                                      >
-                                        <span className="!text-white" style={{ color: '#ffffff' }}>
-                                          {tPortal('Preparar Email / Fixture Recap', lang)}
-                                        </span>
-                                      </a>
+                                    (() => {
+                                      const isRecapIssuedByOwner = Boolean(
+                                        isFixed ||
+                                        isOnSubs ||
+                                        (currentWf && [
+                                          'OWNER_RECAP_PROPOSED',
+                                          'SENT_TO_CHARTERER',
+                                          'RECAP_SENT_TO_CHARTERER',
+                                          'FINAL_RECAP_SENT_TO_CHARTERER',
+                                          'RECAP_ACCEPTED_BY_CHARTERER',
+                                          'CP_DRAFT_READY',
+                                          'CP_DRAFT_GENERATED',
+                                          'CP_SENT_FOR_VERIFICATION',
+                                          'CP_FINAL_ISSUED'
+                                        ].includes(currentWf.workflow_stage)) ||
+                                        Boolean(currentWf?.recap_text) ||
+                                        Boolean(currentWf?.owner_proposal_json) ||
+                                        Boolean(currentWf?.owner_recap_submitted_at) ||
+                                        Boolean(inq.recapText || inq.recap_text)
+                                      );
 
-                                      <button
-                                        type="button"
-                                        onClick={() => handleCopyRecap(inq)}
-                                        className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap"
-                                      >
-                                        {copiedRecapId === inq.id && <span>✓</span>}
-                                        <span>
-                                          {copiedRecapId === inq.id
-                                            ? tPortal('✓ Copiado', lang)
-                                            : (inq.isBrokerOffer ? tPortal('Copiar Detalles de Carga', lang) : tPortal('Copiar resumen', lang))}
-                                        </span>
-                                      </button>
-                                    </div>
+                                      return (
+                                        <div className="space-y-2 w-full">
+                                          <button
+                                            type="button"
+                                            onClick={() => setChartererCargoActiveTab('recap_cp')}
+                                            data-solid-action="true"
+                                            style={{
+                                              color: '#ffffff',
+                                              backgroundColor: isRecapIssuedByOwner ? '#059669' : '#4338ca',
+                                              borderColor: isRecapIssuedByOwner ? '#047857' : '#3730a3',
+                                            }}
+                                            className={`w-full py-2 px-3 rounded-xl font-black text-xs transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer text-center ${
+                                              isRecapIssuedByOwner
+                                                ? 'sc-btn-solid-emerald !bg-emerald-600 hover:!bg-emerald-700 !text-white'
+                                                : 'sc-btn-solid-indigo !bg-indigo-700 hover:!bg-indigo-800 !text-white'
+                                            }`}
+                                          >
+                                            <i className={`fa-solid ${isRecapIssuedByOwner ? 'fa-file-signature' : 'fa-arrow-right'} text-xs`}></i>
+                                            <span className="!text-white" style={{ color: '#ffffff' }}>
+                                              {isRecapIssuedByOwner
+                                                ? tPortal('Revisar y Confirmar Fixture Recap →', lang)
+                                                : tPortal('Ver estado en Recap & Charter Party →', lang)}
+                                            </span>
+                                          </button>
+
+                                          {!isRecapIssuedByOwner && (
+                                            <p className="text-[10px] text-slate-500 italic px-1 leading-normal">
+                                              {tPortal('El Armador emitirá el Fixture Recap oficial desde su portal; podrás revisarlo y confirmarlo en la pestaña 3. Recap & Charter Party.', lang)}
+                                            </p>
+                                          )}
+
+                                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                            <a
+                                              href={`mailto:${inq.ownerContactSnapshot?.email || ''}?subject=${encodeURIComponent(`[SeaCharter Core PRO] ${inq.polName || ''} / ${inq.podName || ''} - ${inq.cargoQtyMt || ''} MT`)}`}
+                                              className="flex-1 min-w-[120px] px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap text-center"
+                                              title={tPortal('Escribir email', lang)}
+                                            >
+                                              <i className="fa-regular fa-envelope text-slate-500"></i>
+                                              <span>{tPortal('Escribir email', lang)}</span>
+                                            </a>
+
+                                            <button
+                                              type="button"
+                                              onClick={() => handleCopyRecap(inq)}
+                                              className="flex-1 min-w-[120px] px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap"
+                                            >
+                                              {copiedRecapId === inq.id && <span>✓</span>}
+                                              <span>
+                                                {copiedRecapId === inq.id
+                                                  ? tPortal('✓ Copiado', lang)
+                                                  : tPortal('Copiar resumen', lang)}
+                                              </span>
+                                            </button>
+                                          </div>
+                                        </div>
+                                      );
+                                    })()
                                   )}
                                 </div>
                               </div>
@@ -4464,6 +4522,8 @@ Departamento de Fletamentos
                                         type="button"
                                         onClick={() => handleOpenChartererDetailsModal(inq)}
                                         data-solid-action="true"
+                                        data-plan-gate-exempt="true"
+                                        data-allow-charterer-60="true"
                                         style={{ color: '#ffffff', backgroundColor: '#4f46e5', borderColor: '#4338ca' }}
                                         className="sc-btn-solid-indigo px-3 py-1.5 rounded-lg text-white font-bold text-xs transition cursor-pointer shrink-0"
                                       >
@@ -4521,66 +4581,207 @@ Departamento de Fletamentos
                                       )}
 
                                       {/* FASE INTERMEDIA: RECAP_ACCEPTED_BY_CHARTERER o CP_DRAFT_READY */}
-                                      {(stage === 'RECAP_ACCEPTED_BY_CHARTERER' || stage === 'CP_DRAFT_READY') && (
-                                        <div className="p-3.5 bg-indigo-50/80 rounded-xl border border-indigo-200 text-xs text-indigo-900 space-y-1.5">
-                                          <div className="flex items-center justify-between">
-                                            <span className="font-bold flex items-center gap-1.5">
-                                              <i className="fa-solid fa-pen-ruler text-indigo-600"></i>
-                                              <span>Fixture Recap Aceptado · Redactando Charter Party</span>
-                                            </span>
-                                            <span className="text-[10px] font-mono bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded font-bold">Paso 5</span>
+                                      {(stage === 'RECAP_ACCEPTED_BY_CHARTERER' || stage === 'CP_DRAFT_READY') && (() => {
+                                        const isDirect = currentWf?.channel_mode === 'DIRECT' || (!inq?.broker_fixture_id && !inq?.brokerFixtureId && currentWf?.channel_mode !== 'BROKER');
+                                        return (
+                                          <div className="p-3.5 bg-indigo-50/80 rounded-xl border border-indigo-200 text-xs text-indigo-900 space-y-1.5">
+                                            <div className="flex items-center justify-between">
+                                              <span className="font-bold flex items-center gap-1.5">
+                                                <i className="fa-solid fa-pen-ruler text-indigo-600"></i>
+                                                <span>Fixture Recap Aceptado · Redactando Charter Party</span>
+                                              </span>
+                                              <span className="text-[10px] font-mono bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded font-bold">Paso 5</span>
+                                            </div>
+                                            <p className="text-[11px] text-indigo-800 leading-relaxed">
+                                              {isDirect
+                                                ? 'Has aceptado el Fixture Recap. El Armador está redactando la Póliza oficial GENCON 1994. En cuanto sea emitida, aparecerá aquí para tu verificación digital.'
+                                                : 'Has aceptado el Fixture Recap. El Bróker está redactando la Póliza oficial GENCON 1994 en el módulo Editor. En cuanto sea emitida, aparecerá aquí para tu verificación digital.'}
+                                            </p>
                                           </div>
-                                          <p className="text-[11px] text-indigo-800 leading-relaxed">
-                                            Has aceptado el Fixture Recap. El Bróker está redactando la Póliza oficial GENCON 1994 en el módulo Editor. En cuanto sea emitida, aparecerá aquí para tu verificación digital.
-                                          </p>
-                                        </div>
-                                      )}
+                                        );
+                                      })()}
 
                                       {/* FASE: FINAL_RECAP_SENT_TO_CHARTERER / RECAP_SENT_TO_CHARTERER / SENT_TO_CHARTERER */}
-                                      {isFinalRecapSent && (
-                                        <div className="p-3.5 bg-white rounded-xl border border-purple-200 space-y-3">
-                                          <div className="flex items-center justify-between">
-                                            <span className="font-black text-xs text-purple-900 uppercase flex items-center gap-1.5">
-                                              <i className="fa-solid fa-file-signature text-purple-700"></i>
-                                              <span>Fixture Recap Definitivo Transmitido por el Bróker</span>
-                                            </span>
-                                            <span className="text-[9px] font-bold bg-purple-100 text-purple-800 px-2 py-0.5 rounded">
-                                              Revisión y Aceptación
-                                            </span>
+                                      {isFinalRecapSent && (() => {
+                                        const isDirectChannel = currentWf.channel_mode === 'DIRECT' || (!inq.broker_fixture_id && !inq.brokerFixtureId && currentWf.channel_mode !== 'BROKER');
+                                        const titleText = isDirectChannel
+                                          ? tPortal('Fixture Recap Definitivo Emitido por el Armador', lang)
+                                          : tPortal('Fixture Recap Definitivo Transmitido por el Bróker', lang);
+
+                                        const finalRecap = currentWf.final_recap_json || {};
+                                        const ownerProposal = currentWf.owner_proposal_json || {};
+                                        const chartererDetails = currentWf.charterer_details_json || {};
+                                        const brokerDraft = currentWf.broker_draft_json || {};
+
+                                        // Resolución de campos clave con fallback jerárquico
+                                        const vesselName = finalRecap.vesselName || ownerProposal.vesselName || inq.vesselSummary?.vesselName || inq.vessel?.vesselName || inq.ownerContactSnapshot?.vesselName || 'M/V TBN';
+                                        const vesselImo = finalRecap.vesselImo || ownerProposal.vesselImo || inq.vesselSummary?.vesselImo || inq.vesselSummary?.imo || inq.vessel?.imoNumber || inq.imoNumber || 'TBN';
+                                        const flag = finalRecap.flag || ownerProposal.flag || inq.vesselSummary?.flag || 'Internacional';
+                                        const dwt = finalRecap.dwt || ownerProposal.dwt || inq.vesselSummary?.dwt || inq.cargoQtyMt || 'TBA';
+                                        const vesselClass = ownerProposal.vesselClass || 'IACS Member';
+                                        const gears = ownerProposal.gears || inq.vesselSummary?.gears || 'Gearless';
+
+                                        const freightRate = finalRecap.freightRateUsd ?? ownerProposal.freightRateUsd ?? inq.ownerResponse?.quoteFreightUsd ?? brokerDraft.freightRateUsd;
+                                        const freightTerms = finalRecap.freightTerms || finalRecap.freightBase || inq.freightTerms || inq.ownerResponse?.freightTerms || 'FIOST';
+                                        const freightDisplay = freightRate ? `$${Number(freightRate).toLocaleString()} USD/MT (${freightTerms})` : 'A convenir';
+
+                                        const pol = chartererDetails.pol || inq.polName || 'POL TBA';
+                                        const pod = chartererDetails.pod || inq.podName || 'POD TBA';
+                                        const cargoProduct = chartererDetails.cargoProduct || inq.cargoProduct || 'Granel Limpio';
+                                        const cargoQty = chartererDetails.cargoQtyMt || inq.cargoQtyMt || 0;
+
+                                        const laycanStart = finalRecap.laycanStart || chartererDetails.laycanStart || inq.laycanStart || 'Inmediato';
+                                        const laycanEnd = finalRecap.laycanEnd || chartererDetails.laycanEnd || inq.laycanEnd || 'Abierto';
+
+                                        const loadRate = finalRecap.loadRate || chartererDetails.loadRate || (inq.loadRateMtDay ? `${inq.loadRateMtDay} MT/d` : (brokerDraft.loadRate || '1500 MT/d'));
+                                        const dischargeRate = finalRecap.dischargeRate || chartererDetails.dischargeRate || (inq.dischargeRateMtDay ? `${inq.dischargeRateMtDay} MT/d` : (brokerDraft.dischargeRate || '2000 MT/d'));
+                                        const laytimeTerms = inq.loadLaytimeTerms || inq.dischargeLaytimeTerms || brokerDraft.laytimeTerms || 'SHINC';
+
+                                        const demRate = finalRecap.demurrageRateUsd || ownerProposal.demurrageRateUsd || brokerDraft.demurrageRateUsd || 4500;
+                                        const desRate = finalRecap.despatchRateUsd || ownerProposal.despatchRateUsd || brokerDraft.despatchRateUsd || Math.round(demRate / 2);
+
+                                        const riderClauses = Array.isArray(ownerProposal.riderClauses)
+                                          ? ownerProposal.riderClauses
+                                          : (ownerProposal.riderClauses ? [ownerProposal.riderClauses] : []);
+                                        const bankAccount = ownerProposal.freightBankAccount || finalRecap.freightBankAccount || '';
+
+                                        // Limpieza y estructuración del texto del recap
+                                        let rawText = (currentWf.recap_text || '').trim();
+                                        if (rawText.includes('[OWNER_RECAP_PROPOSED]')) {
+                                          rawText = rawText
+                                            .replace(/^\[OWNER_RECAP_PROPOSED\]\s*Armador presentó propuesta de buque y condiciones de Recap al Bróker:\s*/i, '')
+                                            .replace(/^\[OWNER_RECAP_PROPOSED\][^:\n]*:\s*/i, '')
+                                            .trim();
+                                        }
+
+                                        // Si no contiene el formato canónico estructurado completo, sintetizarlo
+                                        const hasCompleteStructure = rawText.includes('================') || rawText.includes('VESSEL PARTICULARS') || rawText.includes('1. BUQUE') || rawText.includes('1. VESSEL');
+
+                                        const fullRecapText = hasCompleteStructure && rawText ? rawText : [
+                                          `========================================================================`,
+                                          isDirectChannel
+                                            ? `               FIXTURE RECAP DEFINITIVO (EMITIDO POR ARMADOR)           `
+                                            : `               FIXTURE RECAP DEFINITIVO (TRANSMITIDO POR BRÓKER)        `,
+                                          `========================================================================`,
+                                          `FECHA: ${new Date().toISOString().slice(0, 10)}`,
+                                          `FLETADOR: ${chartererDetails.companyName || inq.client_name || inq.charterer_company_name || inq.chartererName || 'Fletador Verificado'}`,
+                                          `ARMADOR: ${ownerProposal.ownerLegalName || inq.ownerContactSnapshot?.companyName || inq.ownerName || 'Armador Verificado'}`,
+                                          ...(!isDirectChannel && brokerDraft.brokerDeskName ? [`BRÓKER: ${brokerDraft.brokerDeskName}`] : []),
+                                          ``,
+                                          `1. BUQUE NOMINADO / VESSEL PARTICULARS:`,
+                                          `   - Buque: ${vesselName}`,
+                                          `   - IMO: ${vesselImo} | Bandera: ${flag} | DWT: ${Number(dwt).toLocaleString()} MT`,
+                                          `   - Sociedad Clasificación: ${vesselClass} | Grúas: ${gears}`,
+                                          ``,
+                                          `2. MERCANCÍA & VOLUMEN:`,
+                                          `   - Mercancía: ${cargoProduct}`,
+                                          `   - Cantidad: ${Number(cargoQty).toLocaleString()} MT (MOLOO)`,
+                                          ``,
+                                          `3. RUTA Y PUERTOS:`,
+                                          `   - Carga (POL): ${pol}`,
+                                          `   - Descarga (POD): ${pod}`,
+                                          ``,
+                                          `4. VENTANA LAYCAN:`,
+                                          `   - Laycan: ${laycanStart} a ${laycanEnd}`,
+                                          ``,
+                                          `5. FLETE Y CONDICIONES COMERCIALES:`,
+                                          `   - Flete Acordado: ${freightDisplay}`,
+                                          ...(bankAccount ? [`   - Cuenta Bancaria Flete: ${bankAccount}`] : []),
+                                          ``,
+                                          `6. RITMOS DE PLANCHA Y DEMORAS / DESPACHO:`,
+                                          `   - Ritmo de Carga: ${loadRate} (${laytimeTerms})`,
+                                          `   - Ritmo de Descarga: ${dischargeRate} (${laytimeTerms})`,
+                                          `   - Demoras: USD $${Number(demRate).toLocaleString()} / día (pdpr)`,
+                                          `   - Despacho: USD $${Number(desRate).toLocaleString()} / día (pdpr)`,
+                                          ``,
+                                          `7. DERECHO Y PÓLIZA:`,
+                                          `   - Póliza Proforma: GENCON 1994 / 2022 (SeaCharter Standard)`,
+                                          `   - Jurisdicción & Arbitraje: English Law, London Arbitration (LMAA)`,
+                                          ``,
+                                          ...(riderClauses.length > 0 ? [
+                                            `8. CLÁUSULAS ADICIONALES (RIDER CLAUSES):`,
+                                            ...riderClauses.map((c, i) => `   8.${i + 1}. ${c}`),
+                                            ``,
+                                          ] : []),
+                                          `ESTADO: Confirmado On Subs / En proceso de formalización digital C/P.`,
+                                          `========================================================================`,
+                                        ].join('\n');
+
+                                        return (
+                                          <div className="p-4 bg-white rounded-2xl border border-purple-200 shadow-xs space-y-3.5">
+                                            <div className="flex items-center justify-between border-b border-purple-100 pb-2.5 flex-wrap gap-2">
+                                              <span className="font-black text-xs text-purple-900 uppercase flex items-center gap-1.5 tracking-wide">
+                                                <i className="fa-solid fa-file-signature text-purple-700 text-sm"></i>
+                                                <span>{titleText}</span>
+                                              </span>
+                                              <span className="text-[10px] font-bold bg-purple-100 text-purple-800 px-2.5 py-0.5 rounded-full border border-purple-200">
+                                                {tPortal('Revisión y Aceptación', lang)}
+                                              </span>
+                                            </div>
+
+                                            {/* Grid Resumen Estructurado del Recap */}
+                                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs bg-purple-50/50 p-3 rounded-xl border border-purple-100">
+                                              <div>
+                                                <span className="text-[10px] font-bold text-purple-900/80 uppercase block">{tPortal('Buque Nominado', lang)}</span>
+                                                <span className="font-bold text-slate-900 block truncate" title={vesselName}>{vesselName}</span>
+                                                <span className="text-[10px] text-slate-500 font-mono block">IMO {vesselImo} · {flag}</span>
+                                              </div>
+                                              <div>
+                                                <span className="text-[10px] font-bold text-purple-900/80 uppercase block">{tPortal('Flete Acordado', lang)}</span>
+                                                <span className="font-bold text-emerald-700 block truncate">{freightDisplay}</span>
+                                                <span className="text-[10px] text-slate-500 font-mono block">{Number(cargoQty).toLocaleString()} MT</span>
+                                              </div>
+                                              <div>
+                                                <span className="text-[10px] font-bold text-purple-900/80 uppercase block">{tPortal('Laycan & Ruta', lang)}</span>
+                                                <span className="font-bold text-slate-800 block truncate" title={`${pol} ➔ ${pod}`}>{pol} ➔ {pod}</span>
+                                                <span className="text-[10px] text-slate-500 font-mono block">{laycanStart} a {laycanEnd}</span>
+                                              </div>
+                                              <div>
+                                                <span className="text-[10px] font-bold text-purple-900/80 uppercase block">{tPortal('Plancha & Demora', lang)}</span>
+                                                <span className="font-bold text-slate-800 block truncate">{loadRate} / {dischargeRate}</span>
+                                                <span className="text-[10px] text-slate-500 font-mono block">${Number(demRate).toLocaleString()}/d ({laytimeTerms})</span>
+                                              </div>
+                                            </div>
+
+                                            {/* Visor Extendido del Documento de Recap: whitespace-pre-wrap, break-words y sin recortes */}
+                                            <pre className="p-3.5 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap break-words max-h-80 overflow-y-auto shadow-inner border border-slate-800 select-text">
+                                              {fullRecapText}
+                                            </pre>
+
+                                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                                              <button
+                                                type="button"
+                                                onClick={() => handleChartererAcceptRecap(currentWf.id)}
+                                                disabled={isSubmittingWorkflowAction}
+                                                data-solid-action="true"
+                                                data-plan-gate-exempt="true"
+                                                data-allow-charterer-60="true"
+                                                data-recap-action="accept"
+                                                style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                                className="sc-btn-solid-emerald flex-1 py-2 px-3.5 rounded-xl !bg-emerald-600 hover:!bg-emerald-700 !text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+                                              >
+                                                <i className="fa-solid fa-circle-check"></i>
+                                                <span className="!text-white" style={{ color: '#ffffff' }}>✅ {tPortal('Aceptar Fixture Recap', lang)}</span>
+                                              </button>
+
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setRecapAdjustmentRemarks('');
+                                                  setRecapAdjustModalOpen(true);
+                                                }}
+                                                data-plan-gate-exempt="true"
+                                                data-allow-charterer-60="true"
+                                                data-recap-action="adjust"
+                                                className="py-2 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                              >
+                                                <i className="fa-solid fa-pen text-slate-500"></i>
+                                                <span>✏️ {tPortal('Solicitar ajuste', lang)}</span>
+                                              </button>
+                                            </div>
                                           </div>
-
-                                          {/* Vista Amplia del Fixture Recap */}
-                                          <pre className="p-3 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-60 overflow-y-auto shadow-inner">
-                                            {currentWf.recap_text || 'Borrador de Recap oficial emitido por la Mesa de Brókers.'}
-                                          </pre>
-
-                                          <div className="flex flex-wrap items-center gap-2 pt-1">
-                                            <button
-                                              type="button"
-                                              onClick={() => handleChartererAcceptRecap(currentWf.id)}
-                                              disabled={isSubmittingWorkflowAction}
-                                              data-solid-action="true"
-                                              style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                              className="sc-btn-solid-emerald flex-1 py-2 px-3 rounded-xl !bg-emerald-600 hover:!bg-emerald-700 !text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
-                                            >
-                                              <i className="fa-solid fa-circle-check"></i>
-                                              <span className="!text-white" style={{ color: '#ffffff' }}>✅ Aceptar Fixture Recap</span>
-                                            </button>
-
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setRecapAdjustmentRemarks('');
-                                                setRecapAdjustModalOpen(true);
-                                              }}
-                                              className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
-                                            >
-                                              <i className="fa-solid fa-pen text-slate-500"></i>
-                                              <span>✏️ Solicitar ajuste</span>
-                                            </button>
-                                          </div>
-                                        </div>
-                                      )}
+                                        );
+                                      })()}
 
                                       {/* FASE: CP_SENT_FOR_VERIFICATION / CP_DRAFT_GENERATED */}
                                       {isCpSentVerification && (
@@ -4596,68 +4797,78 @@ Departamento de Fletamentos
                                           </div>
 
                                           {/* Visor amplio de la Charter Party */}
-                                          {currentWf.charter_party_json?.editorState?.renderedHtml || currentWf.charter_party_json?.renderedHtml ? (
-                                            <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
-                                              <div
-                                                className="gencon-rendered-container w-full notranslate"
-                                                translate="no"
-                                                dangerouslySetInnerHTML={{
-                                                  __html: stabilizeGenconHtml(currentWf.charter_party_json?.editorState?.renderedHtml || currentWf.charter_party_json?.renderedHtml, currentWf, inq)
-                                                }}
-                                              />
-                                            </div>
-                                          ) : (
-                                            <pre className="p-3.5 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner">
-                                              {currentWf.cp_document_text || 'Documento de Charter Party GENCON 94 emitido por el bróker.'}
-                                            </pre>
-                                          )}
+                                          {(() => {
+                                            const renderedHtml = stabilizeGenconHtml(
+                                              currentWf.charter_party_json?.editorState?.renderedHtml || currentWf.charter_party_json?.renderedHtml || '',
+                                              currentWf,
+                                              inq,
+                                              null
+                                            );
+                                            return (
+                                              <>
+                                                <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
+                                                  <div
+                                                    className="gencon-rendered-container w-full notranslate"
+                                                    translate="no"
+                                                    dangerouslySetInnerHTML={{ __html: renderedHtml }}
+                                                  />
+                                                </div>
 
-                                          <div className="flex flex-wrap items-center gap-2 pt-1">
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                const renderedHtml = currentWf.charter_party_json?.editorState?.renderedHtml || currentWf.charter_party_json?.renderedHtml;
-                                                printCleanGenconDocument({
-                                                  html: renderedHtml,
-                                                  text: currentWf.cp_document_text,
-                                                  title: `SeaCharter Core PRO - Charter Party ${currentWf.charter_party_number || ''}`,
-                                                  sealInfo: null,
-                                                });
-                                              }}
-                                              className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                                            >
-                                              <i className="fa-solid fa-print text-slate-600"></i>
-                                              <span>PDF / Imprimir</span>
-                                            </button>
+                                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      printCleanGenconDocument({
+                                                        html: renderedHtml,
+                                                        title: `SeaCharter Core PRO - Charter Party ${currentWf.charter_party_number || ''}`,
+                                                        sealInfo: null,
+                                                        workflow: currentWf,
+                                                        inquiry: inq,
+                                                      });
+                                                    }}
+                                                    className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                                  >
+                                                    <i className="fa-solid fa-print text-slate-600"></i>
+                                                    <span>PDF / Imprimir</span>
+                                                  </button>
 
-                                            <button
-                                              type="button"
-                                              onClick={() => handleChartererVerifyCp(currentWf.id, true)}
-                                              disabled={isSubmittingWorkflowAction || isChartererVerified}
-                                              data-solid-action="true"
-                                              style={{ color: '#ffffff', backgroundColor: isChartererVerified ? '#047857' : '#059669', borderColor: '#047857' }}
-                                              className={`sc-btn-solid-emerald flex-1 py-2 px-3 rounded-xl font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer ${
-                                                isChartererVerified
-                                                  ? '!bg-emerald-700 !text-white'
-                                                  : '!bg-emerald-600 hover:!bg-emerald-700 !text-white'
-                                              }`}
-                                            >
-                                              <i className="fa-solid fa-certificate"></i>
-                                              <span className="!text-white" style={{ color: '#ffffff' }}>{isChartererVerified ? '✓ Conforme Sellado' : '✅ Conforme con Charter Party'}</span>
-                                            </button>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleChartererVerifyCp(currentWf.id, true)}
+                                                    disabled={isSubmittingWorkflowAction || isChartererVerified}
+                                                    data-solid-action="true"
+                                                    data-plan-gate-exempt="true"
+                                                    data-allow-charterer-60="true"
+                                                    data-cp-action="verify"
+                                                    style={{ color: '#ffffff', backgroundColor: isChartererVerified ? '#047857' : '#059669', borderColor: '#047857' }}
+                                                    className={`sc-btn-solid-emerald flex-1 py-2 px-3 rounded-xl font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer ${
+                                                      isChartererVerified
+                                                        ? '!bg-emerald-700 !text-white'
+                                                        : '!bg-emerald-600 hover:!bg-emerald-700 !text-white'
+                                                    }`}
+                                                  >
+                                                    <i className="fa-solid fa-certificate"></i>
+                                                    <span className="!text-white" style={{ color: '#ffffff' }}>{isChartererVerified ? '✓ Conforme Sellado' : '✅ Conforme con Charter Party'}</span>
+                                                  </button>
 
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setCpCorrectionRemarks('');
-                                                setCpCorrectionModalOpen(true);
-                                              }}
-                                              className="py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
-                                            >
-                                              <i className="fa-solid fa-pen-to-square text-rose-600"></i>
-                                              <span>✏️ Solicitar corrección</span>
-                                            </button>
-                                          </div>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      setCpCorrectionRemarks('');
+                                                      setCpCorrectionModalOpen(true);
+                                                    }}
+                                                    data-plan-gate-exempt="true"
+                                                    data-allow-charterer-60="true"
+                                                    data-cp-action="correct"
+                                                    className="py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
+                                                  >
+                                                    <i className="fa-solid fa-pen-to-square text-rose-600"></i>
+                                                    <span>✏️ Solicitar corrección</span>
+                                                  </button>
+                                                </div>
+                                              </>
+                                            );
+                                          })()}
                                         </div>
                                       )}
 
@@ -4684,55 +4895,60 @@ Departamento de Fletamentos
                                           </div>
 
                                           {/* Visor Completo */}
-                                          {currentWf.charter_party_json?.editorState?.renderedHtml || currentWf.charter_party_json?.renderedHtml ? (
-                                            <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
-                                              <div
-                                                className="gencon-rendered-container w-full notranslate"
-                                                translate="no"
-                                                dangerouslySetInnerHTML={{
-                                                  __html: stabilizeGenconHtml(currentWf.charter_party_json?.editorState?.renderedHtml || currentWf.charter_party_json?.renderedHtml, currentWf, inq)
-                                                }}
-                                              />
-                                            </div>
-                                          ) : (
-                                            <pre className="p-3.5 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner">
-                                              {currentWf.cp_document_text || 'Charter Party Definitiva formalizada.'}
-                                            </pre>
-                                          )}
+                                          {(() => {
+                                            const sealInfo = {
+                                              isFinal: true,
+                                              cpNumber: currentWf.charter_party_number,
+                                              issuedAt: currentWf.cp_final_issued_at,
+                                              ownerVerifiedAt: currentWf.owner_cp_verified_at,
+                                              chartererVerifiedAt: currentWf.charterer_cp_verified_at,
+                                            };
+                                            const renderedHtml = stabilizeGenconHtml(
+                                              currentWf.charter_party_json?.editorState?.renderedHtml || currentWf.charter_party_json?.renderedHtml || '',
+                                              currentWf,
+                                              inq,
+                                              sealInfo
+                                            );
+                                            return (
+                                              <>
+                                                <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
+                                                  <div
+                                                    className="gencon-rendered-container w-full notranslate"
+                                                    translate="no"
+                                                    dangerouslySetInnerHTML={{ __html: renderedHtml }}
+                                                  />
+                                                </div>
 
-                                          <div className="flex flex-wrap items-center gap-2 pt-1">
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                const renderedHtml = currentWf.charter_party_json?.editorState?.renderedHtml || currentWf.charter_party_json?.renderedHtml;
-                                                printCleanGenconDocument({
-                                                  html: renderedHtml,
-                                                  text: currentWf.cp_document_text,
-                                                  title: `SeaCharter Core PRO - Charter Party Definitiva ${currentWf.charter_party_number || ''}`,
-                                                  sealInfo: {
-                                                    isFinal: true,
-                                                    cpNumber: currentWf.charter_party_number,
-                                                    issuedAt: currentWf.cp_final_issued_at,
-                                                    ownerVerifiedAt: currentWf.owner_cp_verified_at,
-                                                    chartererVerifiedAt: currentWf.charterer_cp_verified_at,
-                                                  },
-                                                });
-                                              }}
-                                              className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                                            >
-                                              <i className="fa-solid fa-print"></i>
-                                              <span>PDF / Imprimir</span>
-                                            </button>
+                                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      printCleanGenconDocument({
+                                                        html: renderedHtml,
+                                                        title: `SeaCharter Core PRO - Charter Party Definitiva ${currentWf.charter_party_number || ''}`,
+                                                        sealInfo,
+                                                        workflow: currentWf,
+                                                        inquiry: inq,
+                                                      });
+                                                    }}
+                                                    className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                                  >
+                                                    <i className="fa-solid fa-print"></i>
+                                                    <span>PDF / Imprimir</span>
+                                                  </button>
 
-                                            <button
-                                              type="button"
-                                              onClick={() => handleDispatchEmailCharterer(currentWf.id)}
-                                              className="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
-                                            >
-                                              <i className="fa-regular fa-envelope text-emerald-700"></i>
-                                              <span>📧 Enviar copia por Email</span>
-                                            </button>
-                                          </div>
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleDispatchEmailCharterer(currentWf.id)}
+                                                    className="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
+                                                  >
+                                                    <i className="fa-regular fa-envelope text-emerald-700"></i>
+                                                    <span>📧 Enviar copia por Email</span>
+                                                  </button>
+                                                </div>
+                                              </>
+                                            );
+                                          })()}
                                         </div>
                                       )}
                                     </div>
@@ -7019,6 +7235,8 @@ Departamento de Fletamentos
               <button
                 type="button"
                 onClick={() => setRecapAdjustModalOpen(false)}
+                data-plan-gate-exempt="true"
+                data-allow-charterer-60="true"
                 className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition"
               >
                 Cancelar
@@ -7027,6 +7245,8 @@ Departamento de Fletamentos
                 type="button"
                 onClick={handleChartererSubmitAdjustment}
                 disabled={isSubmittingWorkflowAction}
+                data-plan-gate-exempt="true"
+                data-allow-charterer-60="true"
                 className="px-4 py-2 rounded-xl text-xs font-black bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-xs cursor-pointer"
               >
                 Enviar Solicitud de Ajuste
@@ -7059,7 +7279,14 @@ Departamento de Fletamentos
               <span>Solicitar Corrección en Charter Party (GENCON 94)</span>
             </h4>
             <p className="text-xs text-slate-600">
-              Describe los puntos o enmiendas que el bróker debe corregir en la póliza contractual.
+              {(() => {
+                const currentWf = inquiryWorkflowsMap[selectedShipperInquiryId];
+                const inq = selectedShipperInquiry;
+                const isDirect = currentWf?.channel_mode === 'DIRECT' || (!inq?.broker_fixture_id && !inq?.brokerFixtureId && currentWf?.channel_mode !== 'BROKER');
+                return isDirect
+                  ? 'Describe los puntos o enmiendas que el armador debe corregir en la póliza contractual.'
+                  : 'Describe los puntos o enmiendas que el bróker debe corregir en la póliza contractual.';
+              })()}
             </p>
             <textarea
               rows={4}
@@ -7073,6 +7300,8 @@ Departamento de Fletamentos
               <button
                 type="button"
                 onClick={() => setCpCorrectionModalOpen(false)}
+                data-plan-gate-exempt="true"
+                data-allow-charterer-60="true"
                 className="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 transition"
               >
                 Cancelar
@@ -7086,9 +7315,16 @@ Departamento de Fletamentos
                   }
                 }}
                 disabled={isSubmittingWorkflowAction}
+                data-plan-gate-exempt="true"
+                data-allow-charterer-60="true"
                 className="px-4 py-2 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-700 text-white transition shadow-xs cursor-pointer"
               >
-                Enviar Observaciones al Bróker
+                {(() => {
+                  const currentWf = inquiryWorkflowsMap[selectedShipperInquiryId];
+                  const inq = selectedShipperInquiry;
+                  const isDirect = currentWf?.channel_mode === 'DIRECT' || (!inq?.broker_fixture_id && !inq?.brokerFixtureId && currentWf?.channel_mode !== 'BROKER');
+                  return isDirect ? tPortal('Enviar Observaciones al Armador', lang) : tPortal('Enviar Observaciones al Bróker', lang);
+                })()}
               </button>
             </div>
           </div>

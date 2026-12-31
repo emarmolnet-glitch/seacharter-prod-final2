@@ -12,6 +12,12 @@
  * NO fake inspection / H18 data is ever injected.
  */
 
+import {
+  buildOfficialPartIIHtml,
+  buildContractAddendumHtml,
+  buildPartIIIClausesHtml,
+} from './gencon-official-clauses.js';
+
 export interface WorkflowRecord {
   id?: string;
   fixture_id?: number | string | null;
@@ -123,6 +129,7 @@ export interface CharterPartyDocumentResult {
   charterPartyNumber: string;
   charterPartyJson: {
     form: string;
+    renderedHtml?: string;
     partI: {
       owner: {
         companyName: string;
@@ -193,6 +200,7 @@ export interface CharterPartyDocumentResult {
     };
   };
   cpDocumentText: string;
+  renderedHtml?: string;
 }
 
 function safeString(val: any, fallback = 'N/A'): string {
@@ -218,17 +226,23 @@ export function buildCharterPartyDocument(params: {
   workflow?: WorkflowRecord | null;
   fixture?: FixtureRecord | null;
   overrides?: CharterPartyOverrides | null;
+  inquiry?: any | null;
+  ownerOrg?: any | null;
+  chartererOrg?: any | null;
 }): CharterPartyDocumentResult {
   const workflow = params.workflow || {};
   const fixture = params.fixture || {};
   const overrides = params.overrides || {};
+  const inquiry = params.inquiry || {};
+  const ownerOrg = params.ownerOrg || {};
+  const chartererOrg = params.chartererOrg || {};
 
   const chartererDetails = workflow.charterer_details_json || {};
   const brokerDraft = workflow.broker_draft_json || {};
   const ownerProposal = workflow.owner_proposal_json || {};
   const finalRecap = workflow.final_recap_json || {};
 
-  const channelMode = workflow.channel_mode || 'BROKER';
+  const channelMode = workflow.channel_mode || (inquiry.broker_fixture_id ? 'BROKER' : 'DIRECT');
 
   // Identifier resolution
   const rawId =
@@ -257,7 +271,11 @@ export function buildCharterPartyDocument(params: {
       ownerProposal.ownerLegalName ||
       ownerProposal.disponentOwner ||
       ownerProposal.registeredOwner ||
-      ownerProposal.companyName,
+      ownerProposal.companyName ||
+      inquiry.ownerContactSnapshot?.companyName ||
+      inquiry.ownerContactSnapshot?.company ||
+      inquiry.ownerName ||
+      ownerOrg.name,
     'DISPONENT OWNER TBN'
   );
   const ownerVat = safeString(
@@ -265,14 +283,18 @@ export function buildCharterPartyDocument(params: {
       finalRecap.ownerVat ||
       ownerProposal.ownerTaxId ||
       ownerProposal.vatNumber ||
-      ownerProposal.taxId,
+      ownerProposal.taxId ||
+      inquiry.ownerContactSnapshot?.taxId ||
+      ownerOrg.tax_id_vat,
     'N/A'
   );
   const ownerAddress = safeString(
     overrides.owner?.address ||
       finalRecap.ownerAddress ||
       ownerProposal.ownerAddress ||
-      ownerProposal.fiscalAddress,
+      ownerProposal.fiscalAddress ||
+      inquiry.ownerContactSnapshot?.address ||
+      ownerOrg.fiscal_address,
     'N/A'
   );
   const ownerContact = safeString(
@@ -280,7 +302,10 @@ export function buildCharterPartyDocument(params: {
       finalRecap.ownerContact247 ||
       ownerProposal.ownerContact247 ||
       ownerProposal.contactEmail ||
-      ownerProposal.contactPhone,
+      ownerProposal.contactPhone ||
+      inquiry.ownerContactSnapshot?.email ||
+      inquiry.ownerContactSnapshot?.phone ||
+      ownerOrg.contact_email,
     'operations@vessel-owner.com'
   );
   const ownerPiClub = safeString(
@@ -298,7 +323,11 @@ export function buildCharterPartyDocument(params: {
       finalRecap.chartererName ||
       chartererDetails.companyName ||
       chartererDetails.razonSocial ||
-      chartererDetails.legalName,
+      chartererDetails.legalName ||
+      inquiry.client_name ||
+      inquiry.charterer_company_name ||
+      inquiry.chartererName ||
+      chartererOrg.name,
     'CHARTERER TBN'
   );
   const chartererVat = safeString(
@@ -306,14 +335,18 @@ export function buildCharterPartyDocument(params: {
       finalRecap.chartererVat ||
       chartererDetails.vatNumber ||
       chartererDetails.taxId ||
-      chartererDetails.nif,
+      chartererDetails.nif ||
+      inquiry.chartererContactSnapshot?.taxId ||
+      chartererOrg.tax_id_vat,
     'N/A'
   );
   const chartererAddress = safeString(
     overrides.charterer?.address ||
       finalRecap.chartererAddress ||
       chartererDetails.fiscalAddress ||
-      chartererDetails.address,
+      chartererDetails.address ||
+      inquiry.chartererContactSnapshot?.address ||
+      chartererOrg.fiscal_address,
     'N/A'
   );
   const chartererContact = safeString(
@@ -321,7 +354,9 @@ export function buildCharterPartyDocument(params: {
       finalRecap.chartererContact247 ||
       chartererDetails.contact247 ||
       chartererDetails.contactEmail ||
-      chartererDetails.contactPhone,
+      chartererDetails.contactPhone ||
+      inquiry.client_email ||
+      inquiry.client_phone,
     'chartering@charterer.com'
   );
 
@@ -329,7 +364,8 @@ export function buildCharterPartyDocument(params: {
   const brokerDeskName = safeString(
     overrides.broker?.deskName ||
       finalRecap.brokerDeskName ||
-      brokerDraft.brokerDeskName,
+      brokerDraft.brokerDeskName ||
+      inquiry.broker_display_name,
     channelMode === 'DIRECT' ? 'Direct Deal (No Broker)' : 'SeaCharter Core Pro Broker Desk'
   );
   const brokerCommission = safeString(
@@ -340,18 +376,43 @@ export function buildCharterPartyDocument(params: {
   );
 
   // 4. Vessel
-  const vesselName = safeString(
+  const rawVessel =
     overrides.vessel?.name ||
-      finalRecap.vesselName ||
-      ownerProposal.vesselName ||
-      fixture.vessel_name ||
-      fixture.linked_vessel_name,
-    'NOMINATED VESSEL TBN'
-  );
+    finalRecap.vesselName ||
+    finalRecap.vessel_name ||
+    ownerProposal.vesselName ||
+    ownerProposal.vessel_name ||
+    inquiry.vessel_name ||
+    inquiry.vesselName ||
+    inquiry.vesselSummary?.vesselName ||
+    inquiry.vesselSummary?.vessel_name ||
+    inquiry.vessel_summary?.vesselName ||
+    inquiry.vessel_summary?.vessel_name ||
+    inquiry.vessel?.vesselName ||
+    inquiry.vessel?.vessel_name ||
+    inquiry.ownerContactSnapshot?.vesselName ||
+    inquiry.owner_contact_snapshot?.vesselName ||
+    inquiry.owner_contact_snapshot?.vessel_name ||
+    fixture.vessel_name ||
+    fixture.linked_vessel_name ||
+    null;
+  const cleanVessel = rawVessel ? String(rawVessel).replace(/^M\/V\s*/i, '').trim() : '';
+  const vesselName = cleanVessel ? (cleanVessel.toUpperCase().startsWith('M/V ') ? cleanVessel : `M/V ${cleanVessel}`) : 'M/V TBN';
+
   const vesselImo = safeString(
     overrides.vessel?.imo ||
       finalRecap.vesselImo ||
+      finalRecap.vessel_imo ||
       ownerProposal.vesselImo ||
+      ownerProposal.vessel_imo ||
+      inquiry.vesselSummary?.vesselImo ||
+      inquiry.vesselSummary?.imo ||
+      inquiry.vessel_summary?.vesselImo ||
+      inquiry.vessel_summary?.imo ||
+      inquiry.vessel_imo ||
+      inquiry.vesselImo ||
+      inquiry.imo_number ||
+      inquiry.imoNumber ||
       fixture.vessel_imo ||
       fixture.linked_vessel_imo,
     'TBN'
@@ -359,27 +420,50 @@ export function buildCharterPartyDocument(params: {
   const vesselFlag = safeString(
     overrides.vessel?.flag ||
       finalRecap.flag ||
-      ownerProposal.flag,
+      finalRecap.vessel_flag ||
+      ownerProposal.flag ||
+      ownerProposal.vessel_flag ||
+      inquiry.vesselSummary?.flag ||
+      inquiry.vessel_summary?.flag ||
+      inquiry.vessel_flag ||
+      inquiry.vesselFlag,
     'TBN'
   );
-  const vesselDwt = safeString(
-    overrides.vessel?.dwt ||
-      finalRecap.dwt ||
-      ownerProposal.dwt,
-    'TBN'
-  );
+  let rawDwtVal = overrides.vessel?.dwt ||
+    finalRecap.dwt ||
+    finalRecap.vessel_dwt ||
+    ownerProposal.dwt ||
+    ownerProposal.vessel_dwt ||
+    inquiry.vesselSummary?.dwt ||
+    inquiry.vessel_summary?.dwt ||
+    inquiry.vessel_dwt ||
+    inquiry.vesselDwt ||
+    fixture.dwt ||
+    fixture.vessel_dwt ||
+    null;
+  const cleanDwtNum = rawDwtVal ? Number(String(rawDwtVal).replace(/[^0-9.]/g, '')) : 0;
+  const vesselDwt = cleanDwtNum > 0 ? `${cleanDwtNum.toLocaleString('en-US')} mt` : 'TBN';
+
   const vesselGears = safeString(
     overrides.vessel?.gears ||
       finalRecap.gears ||
       ownerProposal.gears ||
-      ownerProposal.cranes,
+      ownerProposal.cranes ||
+      inquiry.vesselSummary?.gears ||
+      inquiry.vessel_summary?.gears ||
+      inquiry.vessel_gears ||
+      inquiry.vesselGears,
     'Gearless'
   );
   const vesselClass = safeString(
     overrides.vessel?.vesselClass ||
       finalRecap.vesselClass ||
-      ownerProposal.vesselClass,
-    'I.A.C.S. Member Society'
+      ownerProposal.vesselClass ||
+      inquiry.vesselSummary?.vesselClass ||
+      inquiry.vessel_summary?.vesselClass ||
+      inquiry.vessel_class ||
+      inquiry.vesselClass,
+    'IACS Member'
   );
 
   // 5. Voyage
@@ -388,16 +472,22 @@ export function buildCharterPartyDocument(params: {
       finalRecap.pol ||
       finalRecap.pol_name ||
       chartererDetails.pol ||
+      inquiry.polName ||
+      inquiry.pol_name ||
+      fixture.load_port ||
       fixture.pol_name,
-    '1 Safe Port / Safe Berth POL'
+    '1 Safe Port POL'
   );
   const pod = safeString(
     overrides.voyage?.pod ||
       finalRecap.pod ||
       finalRecap.pod_name ||
       chartererDetails.pod ||
+      inquiry.podName ||
+      inquiry.pod_name ||
+      fixture.discharge_port ||
       fixture.pod_name,
-    '1 Safe Port / Safe Berth POD'
+    '1 Safe Port POD'
   );
   const voyageRestrictions = safeString(
     overrides.voyage?.restrictions ||
@@ -414,17 +504,23 @@ export function buildCharterPartyDocument(params: {
       finalRecap.cargoProduct ||
       finalRecap.cargo_product ||
       chartererDetails.cargoProduct ||
+      inquiry.cargoProduct ||
+      inquiry.cargo_product ||
       fixture.cargo_product,
-    'Dry Cargo in Bulk'
+    'Cargo as agreed'
   );
-  const cargoQtyMt = safeString(
-    overrides.cargo?.quantityMt ||
-      finalRecap.cargoQtyMt ||
-      finalRecap.cargo_qty_mt ||
-      chartererDetails.cargoQtyMt ||
-      fixture.cargo_qty_mt,
-    'Agreed Quantity MT'
-  );
+  let rawQty = overrides.cargo?.quantityMt ||
+    finalRecap.cargoQtyMt ||
+    finalRecap.cargo_qty_mt ||
+    chartererDetails.cargoQtyMt ||
+    inquiry.cargoQtyMt ||
+    inquiry.cargo_qty_mt ||
+    fixture.quantity_mt ||
+    fixture.cargo_qty_mt ||
+    null;
+  const qtyNumeric = rawQty ? Number(String(rawQty).replace(/[^0-9.]/g, '')) : 0;
+  const cargoQtyMt = qtyNumeric > 0 ? `${qtyNumeric.toLocaleString('en-US')} MT (MOLOO)` : 'As per Fixture Recap';
+
   const cargoTolerance = safeString(
     overrides.cargo?.tolerance ||
       finalRecap.tolerance ||
@@ -438,6 +534,8 @@ export function buildCharterPartyDocument(params: {
       finalRecap.laycanStart ||
       finalRecap.laycan_start ||
       chartererDetails.laycanStart ||
+      inquiry.laycanStart ||
+      inquiry.laycan_start ||
       fixture.laycan_start,
     'Agreed Commencement'
   );
@@ -446,6 +544,8 @@ export function buildCharterPartyDocument(params: {
       finalRecap.laycanEnd ||
       finalRecap.laycan_end ||
       chartererDetails.laycanEnd ||
+      inquiry.laycanEnd ||
+      inquiry.laycan_end ||
       fixture.laycan_end,
     'Agreed Cancelling'
   );
@@ -454,23 +554,57 @@ export function buildCharterPartyDocument(params: {
   const rawFreightRate =
     overrides.freight?.rateUsd ??
     finalRecap.freightRateUsd ??
+    finalRecap.freight_rate_usd ??
     finalRecap.freightRate ??
+    finalRecap.freight_rate ??
+    ownerProposal.freightRateUsd ??
+    ownerProposal.freight_rate_usd ??
+    ownerProposal.freightRate ??
+    ownerProposal.freight_rate ??
     brokerDraft.freightRateUsd ??
+    brokerDraft.freight_rate_usd ??
+    inquiry.counter_offer_rate ??
+    inquiry.counterOfferRate ??
+    inquiry.vetting_snapshot_json?.ownerDecision?.quoteFreightUsd ??
+    inquiry.vettingSnapshotJson?.ownerDecision?.quoteFreightUsd ??
+    inquiry.vetting_snapshot_json?.quoted_freight_rate ??
+    inquiry.vetting_snapshot_json?.quoteFreightUsd ??
+    inquiry.vetting_snapshot_json?.rate ??
+    inquiry.quoted_freight_rate ??
+    inquiry.quotedFreightRate ??
+    inquiry.owner_quote_usd ??
+    inquiry.quoted_freight_usd ??
+    inquiry.ownerResponse?.quoteFreightUsd ??
+    inquiry.owner_response?.quoteFreightUsd ??
+    inquiry.owner_response_json?.quoteFreightUsd ??
+    inquiry.freight_rate ??
+    inquiry.freight_rate_usd ??
+    inquiry.freightRate ??
     fixture.freight_rate_usd ??
-    'Agreed Rate';
-  const freightRate = typeof rawFreightRate === 'number' ? `USD ${rawFreightRate.toFixed(2)}` : safeString(rawFreightRate);
-  const freightBase = safeString(
-    overrides.freight?.base ||
-      finalRecap.freightBase,
-    'per metric ton FIOST basis 1 safe port to 1 safe port'
-  );
+    fixture.freight_rate ??
+    null;
+  const hasValidRate = rawFreightRate !== null && rawFreightRate !== undefined && !isNaN(Number(rawFreightRate)) && Number(rawFreightRate) > 0;
+  const freightRate = hasValidRate ? `USD ${Number(rawFreightRate).toFixed(2)}` : 'As agreed';
   const freightTerms = safeString(
     overrides.freight?.terms ||
       finalRecap.freightTerms ||
+      finalRecap.freight_terms ||
       brokerDraft.freightTerms ||
-      chartererDetails.freightTerms,
+      chartererDetails.freightTerms ||
+      inquiry.freightTerms ||
+      inquiry.freight_terms ||
+      fixture.freight_terms,
     'FIOST'
   );
+  const freightBase = safeString(
+    overrides.freight?.base ||
+      finalRecap.freightBase ||
+      finalRecap.freight_base,
+    freightRate === 'As agreed'
+      ? 'per metric ton FIOST as per Fixture Recap'
+      : `per metric ton ${freightTerms} basis 1 safe port to 1 safe port`
+  );
+  const freightDisplay = freightRate === 'As agreed' ? 'As agreed per Fixture Recap' : `${freightRate} ${freightBase}`;
   const paymentTermsAndAccount = safeString(
     overrides.freight?.paymentTermsAndAccount ||
       finalRecap.paymentDetails ||
@@ -480,27 +614,66 @@ export function buildCharterPartyDocument(params: {
   );
 
   // 9. Laytime
+  const loadRateStr = safeString(finalRecap.loadRate || chartererDetails.loadRate || (inquiry.loadRateMtDay ? `${inquiry.loadRateMtDay} MT/day` : null) || (inquiry.load_rate_mt_day ? `${inquiry.load_rate_mt_day} MT/day` : null) || brokerDraft.loadRate, 'Customary Quick Despatch (CQD)');
+  const dischRateStr = safeString(finalRecap.dischargeRate || chartererDetails.dischargeRate || (inquiry.dischargeRateMtDay ? `${inquiry.dischargeRateMtDay} MT/day` : null) || (inquiry.discharge_rate_mt_day ? `${inquiry.discharge_rate_mt_day} MT/day` : null) || brokerDraft.dischargeRate, 'Customary Quick Despatch (CQD)');
   const laytimeRates = safeString(
     overrides.laytime?.rates ||
       finalRecap.laytimeRates ||
-      `Load: ${safeString(finalRecap.loadRate || chartererDetails.loadRate || brokerDraft.loadRate, 'Customary Quick Despatch (CQD)')} / Discharge: ${safeString(finalRecap.dischargeRate || chartererDetails.dischargeRate || brokerDraft.dischargeRate, 'Customary Quick Despatch (CQD)')}`
+      `Load: ${loadRateStr} / Discharge: ${dischRateStr}`
   );
   const laytimeTerms = safeString(
     overrides.laytime?.terms ||
       finalRecap.laytimeTerms ||
-      brokerDraft.laytimeTerms ||
-      chartererDetails.laytimeTerms,
+      inquiry.loadLaytimeTerms ||
+      inquiry.load_laytime_terms ||
+      inquiry.dischargeLaytimeTerms ||
+      inquiry.discharge_laytime_terms ||
+      brokerDraft.laytimeTerms,
     'SHINC'
   );
 
+  // Agents (Box 18 & 19)
+  const agentsLoading = safeString(
+    overrides.agents?.loading ||
+      finalRecap.agentsLoading ||
+      finalRecap.agents_loading ||
+      finalRecap.agentLoading ||
+      finalRecap.agent_loading ||
+      brokerDraft.agentsLoading ||
+      brokerDraft.agentLoading ||
+      ownerProposal.agentsLoading ||
+      chartererDetails.agentsLoading ||
+      inquiry.agentsLoading ||
+      inquiry.agents_loading,
+    "Owners' Agents / TBN"
+  );
+  const agentsDischarging = safeString(
+    overrides.agents?.discharging ||
+      finalRecap.agentsDischarging ||
+      finalRecap.agents_discharging ||
+      finalRecap.agentDischarging ||
+      finalRecap.agent_discharging ||
+      brokerDraft.agentsDischarging ||
+      brokerDraft.agentDischarging ||
+      ownerProposal.agentsDischarging ||
+      chartererDetails.agentsDischarging ||
+      inquiry.agentsDischarging ||
+      inquiry.agents_discharging,
+    "Owners' Agents / TBN"
+  );
+
   // 10. Demurrage / Despatch
-  const rawDemurrage =
-    overrides.demurrageDespatch ||
-    finalRecap.demurrageDespatch ||
-    (finalRecap.demurrageRateUsd || ownerProposal.demurrageRateUsd || brokerDraft.demurrageRateUsd
-      ? `Demurrage: USD ${finalRecap.demurrageRateUsd || ownerProposal.demurrageRateUsd || brokerDraft.demurrageRateUsd}/day or pro rata; Despatch: ${finalRecap.despatchRateUsd || ownerProposal.despatchRateUsd ? 'USD ' + (finalRecap.despatchRateUsd || ownerProposal.despatchRateUsd) + '/day' : 'Half demurrage / Free despatch'}`
-      : 'USD 5,000/day demurrage or pro rata / Half despatch on working time saved');
-  const demurrageDespatchRates = safeString(rawDemurrage);
+  const rawDemurrageVal = overrides.demurrageDespatch ||
+    finalRecap.demurrageRateUsd ||
+    ownerProposal.demurrageRateUsd ||
+    brokerDraft.demurrageRateUsd ||
+    inquiry.demurrageUsd ||
+    4500;
+  const demNum = Number(rawDemurrageVal) > 0 ? Number(rawDemurrageVal) : 4500;
+  const desNum = Number(finalRecap.despatchRateUsd || ownerProposal.despatchRateUsd || brokerDraft.despatchRateUsd) > 0
+    ? Number(finalRecap.despatchRateUsd || ownerProposal.despatchRateUsd || brokerDraft.despatchRateUsd)
+    : Math.round(demNum / 2);
+  const demurrageDespatchRates = `Demurrage: USD ${demNum.toLocaleString('en-US')}/day or pro rata; Despatch: USD ${desNum.toLocaleString('en-US')}/day`;
 
   // 11. Law / Arbitration
   const lawArbitration = safeString(
@@ -540,6 +713,19 @@ export function buildCharterPartyDocument(params: {
     );
   }
 
+  // Real place and date (Box 2)
+  const rawDate = workflow.cp_final_issued_at ||
+    workflow.cp_sent_for_verification_at ||
+    workflow.updated_at ||
+    workflow.created_at ||
+    new Date().toISOString();
+  const dateObj = new Date(rawDate);
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const formattedDate = !isNaN(dateObj.getTime())
+    ? `${dateObj.getDate().toString().padStart(2, '0')} ${monthNames[dateObj.getMonth()]} ${dateObj.getFullYear()}`
+    : new Date().toLocaleDateString('en-GB');
+  const placeAndDate = `London (UK), ${formattedDate}`;
+
   // Verification Audit
   const recapAcceptedAt = formatDateISO(workflow.charterer_accepted_at);
   const ownerVerifiedAt = formatDateISO(workflow.owner_cp_verified_at);
@@ -549,8 +735,50 @@ export function buildCharterPartyDocument(params: {
   const finalIssuedAt = formatDateISO(workflow.cp_final_issued_at);
   const version = Number(workflow.version || 1);
 
+  // Canonical BIMCO GENCON 1994 HTML Generation
+  const renderedHtml = generateBimcoGencon94HtmlInternal({
+    charterPartyNumber: String(charterPartyNumber),
+    placeAndDate,
+    ownerCompanyName,
+    ownerVat,
+    ownerAddress,
+    ownerContact,
+    ownerPiClub,
+    chartererCompanyName,
+    chartererVat,
+    chartererAddress,
+    chartererContact,
+    brokerDeskName,
+    brokerCommission,
+    vesselName,
+    vesselImo,
+    vesselFlag,
+    vesselDwt,
+    vesselGears,
+    vesselClass,
+    pol,
+    pod,
+    voyageRestrictions,
+    cargoProduct,
+    cargoQtyMt,
+    laycanStart,
+    laycanEnd,
+    freightDisplay,
+    paymentTermsAndAccount,
+    loadRateStr,
+    dischRateStr,
+    laytimeTerms,
+    demurrageDespatchRates,
+    lawArbitration,
+    riderClauses: collectedRiderClauses,
+    channelMode,
+    agentsLoading,
+    agentsDischarging,
+  });
+
   const charterPartyJson = {
     form: 'GENCON 1994 / 2022 (SeaCharter Standard)',
+    renderedHtml,
     partI: {
       owner: {
         companyName: ownerCompanyName,
@@ -584,8 +812,12 @@ export function buildCharterPartyDocument(params: {
       },
       cargo: {
         product: cargoProduct,
-        quantityMt: cargoQtyMt,
+        quantityMt: rawQty ? String(rawQty) : 'As per Fixture Recap',
         tolerance: cargoTolerance,
+      },
+      agents: {
+        loading: agentsLoading,
+        discharging: agentsDischarging,
       },
       laycan: {
         start: laycanStart,
@@ -655,7 +887,7 @@ Box 1: Shipbroker / Arranging Desk
   Brokerage Commission: ${brokerCommission}
 
 Box 2: Place and Date of Contract
-  SeaCharter Digital Fixture Desk, ${new Date().toLocaleDateString('en-GB')}
+  ${placeAndDate}
 
 Box 3: Owners / Disponent Owners
   Legal Entity : ${ownerCompanyName}
@@ -793,7 +1025,195 @@ ${border}`;
     charterPartyNumber,
     charterPartyJson,
     cpDocumentText,
+    renderedHtml,
   };
+}
+
+function generateBimcoGencon94HtmlInternal(p: any): string {
+  const isDirect = p.channelMode === 'DIRECT';
+  return `
+    <div class="gencon-contract-document" style="font-family: Arial, Helvetica, sans-serif; color: #000000; background: #ffffff; padding: 12px; font-size: 7.5pt; line-height: 1.25;">
+      <div style="border-bottom: 2px solid #000000; padding-bottom: 6px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: flex-end;">
+        <div>
+          <div style="font-size: 13pt; font-weight: 900; letter-spacing: -0.02em; text-transform: uppercase;">RECOMMENDED VOYAGE CHARTER PARTY</div>
+          <div style="font-size: 8.5pt; font-weight: bold; color: #333333;">CODE NAME: "GENCON 1994" (SeaCharter Closed-Loop Protocol)</div>
+        </div>
+        <div style="text-align: right; font-size: 8pt;">
+          <div>Reference: <strong style="font-size: 9pt;">${p.charterPartyNumber}</strong></div>
+          <div style="color: #555555;">Date: ${p.placeAndDate}</div>
+        </div>
+      </div>
+
+      <div style="font-weight: 900; font-size: 8.5pt; text-transform: uppercase; margin-bottom: 4px; background: #000000; color: #ffffff; padding: 2px 6px;">
+        PART I - SPECIAL CONDITIONS (BOX LAYOUT)
+      </div>
+
+      <table class="gencon-grid" style="width: 100%; border-collapse: collapse; border: 2px solid #000000; margin-bottom: 12px; font-size: 7.5pt;">
+        <tr>
+          <td class="gencon-box" colspan="2" style="border: 1px solid #000000; padding: 4px 6px; width: 50%; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">1. Shipbroker</div>
+            <div style="font-weight: bold; font-size: 8pt;">${p.brokerDeskName}</div>
+          </td>
+          <td class="gencon-box" colspan="2" style="border: 1px solid #000000; padding: 4px 6px; width: 50%; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">2. Place and date</div>
+            <div style="font-weight: bold; font-size: 8pt;">${p.placeAndDate}</div>
+          </td>
+        </tr>
+        <tr>
+          <td class="gencon-box" colspan="2" style="border: 1px solid #000000; padding: 4px 6px; width: 50%; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">3. Owners / Place of business</div>
+            <div style="font-weight: bold; font-size: 8pt;">${p.ownerCompanyName}</div>
+            <div style="font-size: 7pt; color: #333333; margin-top: 2px;">VAT/NIF: ${p.ownerVat} · Address: ${p.ownerAddress}</div>
+            <div style="font-size: 7pt; color: #333333;">Ops: ${p.ownerContact} · P&amp;I: ${p.ownerPiClub}</div>
+          </td>
+          <td class="gencon-box" colspan="2" style="border: 1px solid #000000; padding: 4px 6px; width: 50%; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">4. Charterers / Place of business</div>
+            <div style="font-weight: bold; font-size: 8pt;">${p.chartererCompanyName}</div>
+            <div style="font-size: 7pt; color: #333333; margin-top: 2px;">VAT/NIF: ${p.chartererVat} · Address: ${p.chartererAddress}</div>
+            <div style="font-size: 7pt; color: #333333;">Ops: ${p.chartererContact}</div>
+          </td>
+        </tr>
+        <tr>
+          <td class="gencon-box" style="border: 1px solid #000000; padding: 4px 6px; width: 25%; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">5. Vessel's name</div>
+            <div style="font-weight: bold; font-size: 8pt; color: #1e3a8a;">${p.vesselName}</div>
+            <div style="font-size: 7pt; color: #555555;">IMO ${p.vesselImo}</div>
+          </td>
+          <td class="gencon-box" style="border: 1px solid #000000; padding: 4px 6px; width: 25%; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">6. GT / NT &amp; Class</div>
+            <div style="font-weight: bold; font-size: 7.5pt;">${p.vesselClass}</div>
+            <div style="font-size: 7pt; color: #555555;">GT/NT as per Registry</div>
+          </td>
+          <td class="gencon-box" style="border: 1px solid #000000; padding: 4px 6px; width: 25%; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">7. DWT Capacity</div>
+            <div style="font-weight: bold; font-size: 8pt;">${p.vesselDwt}</div>
+            <div style="font-size: 7pt; color: #555555;">Summer Draft</div>
+          </td>
+          <td class="gencon-box" style="border: 1px solid #000000; padding: 4px 6px; width: 25%; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">8. Present Position / Flag</div>
+            <div style="font-weight: bold; font-size: 7.5pt;">Spot / Trading</div>
+            <div style="font-size: 7pt; color: #555555;">Flag: ${p.vesselFlag}</div>
+          </td>
+        </tr>
+        <tr>
+          <td class="gencon-box" colspan="2" style="border: 1px solid #000000; padding: 4px 6px; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">9. Expected ready to load (Laycan Commencing)</div>
+            <div style="font-weight: bold; font-size: 8pt; color: #1e3a8a;">${p.laycanStart}</div>
+          </td>
+          <td class="gencon-box" colspan="2" style="border: 1px solid #000000; padding: 4px 6px; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">10. Loading port or place (POL)</div>
+            <div style="font-weight: bold; font-size: 8pt; color: #1e3a8a;">${p.pol}</div>
+            <div style="font-size: 7pt; color: #555555;">1 Safe Berth / 1 Safe Port (WIPON/WIFPON)</div>
+          </td>
+        </tr>
+        <tr>
+          <td class="gencon-box" colspan="2" style="border: 1px solid #000000; padding: 4px 6px; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">11. Discharging port or place (POD)</div>
+            <div style="font-weight: bold; font-size: 8pt; color: #1e3a8a;">${p.pod}</div>
+            <div style="font-size: 7pt; color: #555555;">1 Safe Berth / 1 Safe Port</div>
+          </td>
+          <td class="gencon-box" colspan="2" style="border: 1px solid #000000; padding: 4px 6px; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">12. Cargo description &amp; quantity</div>
+            <div style="font-weight: bold; font-size: 8pt;">${p.cargoProduct}</div>
+            <div style="font-size: 7.5pt; font-weight: bold; color: #047857;">${p.cargoQtyMt}</div>
+          </td>
+        </tr>
+        <tr>
+          <td class="gencon-box" colspan="2" style="border: 1px solid #000000; padding: 4px 6px; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">13. Freight rate</div>
+            <div style="font-weight: 900; font-size: 9.5pt; color: #b91c1c;">${p.freightDisplay}</div>
+          </td>
+          <td class="gencon-box" colspan="2" style="border: 1px solid #000000; padding: 4px 6px; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">14. Freight payment &amp; beneficiary</div>
+            <div style="font-size: 7pt; color: #1e293b; font-weight: bold;">${p.paymentTermsAndAccount}</div>
+          </td>
+        </tr>
+        <tr>
+          <td class="gencon-box" colspan="2" style="border: 1px solid #000000; padding: 4px 6px; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">15. Cargo handling gear (Cl. 5)</div>
+            <div style="font-weight: bold; font-size: 7.5pt;">${p.vesselGears}</div>
+          </td>
+          <td class="gencon-box" colspan="2" style="border: 1px solid #000000; padding: 4px 6px; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">16. Laytime (Loading / Discharging)</div>
+            <div style="font-weight: bold; font-size: 7.5pt;">Load: ${p.loadRateStr} (${p.laytimeTerms})</div>
+            <div style="font-weight: bold; font-size: 7.5pt;">Discharge: ${p.dischRateStr} (${p.laytimeTerms})</div>
+          </td>
+        </tr>
+        <tr>
+          <td class="gencon-box" colspan="2" style="border: 1px solid #000000; padding: 4px 6px; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">17. Shippers / Place of business</div>
+            <div style="font-weight: bold; font-size: 8pt;">${p.chartererCompanyName}</div>
+          </td>
+          <td class="gencon-box" style="border: 1px solid #000000; padding: 4px 6px; width: 25%; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">18. Agents (loading)</div>
+            <div style="font-size: 7pt; font-weight: bold;">${p.agentsLoading || "Owners' Agents / TBN"}</div>
+          </td>
+          <td class="gencon-box" style="border: 1px solid #000000; padding: 4px 6px; width: 25%; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">19. Agents (discharging)</div>
+            <div style="font-size: 7pt; font-weight: bold;">${p.agentsDischarging || "Owners' Agents / TBN"}</div>
+          </td>
+        </tr>
+        <tr>
+          <td class="gencon-box" style="border: 1px solid #000000; padding: 4px 6px; width: 25%; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">20. Demurrage / Despatch</div>
+            <div style="font-weight: bold; font-size: 8pt; color: #dc2626;">${p.demurrageDespatchRates}</div>
+          </td>
+          <td class="gencon-box" style="border: 1px solid #000000; padding: 4px 6px; width: 25%; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">21. Cancelling date</div>
+            <div style="font-weight: bold; font-size: 8pt; color: #dc2626;">${p.laycanEnd}</div>
+          </td>
+          <td class="gencon-box" style="border: 1px solid #000000; padding: 4px 6px; width: 25%; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">22. General Average</div>
+            <div style="font-size: 7.5pt; font-weight: bold;">London (York-Antwerp Rules 1994/2016)</div>
+          </td>
+          <td class="gencon-box" style="border: 1px solid #000000; padding: 4px 6px; width: 25%; vertical-align: top;">
+            <div class="gencon-box-title" style="font-weight: bold; font-size: 6.5pt; text-transform: uppercase; color: #555555; border-bottom: 1px solid #cccccc; margin-bottom: 2px;">23. Brokerage Commission</div>
+            <div style="font-size: 7pt; font-weight: bold;">${p.brokerCommission}</div>
+          </td>
+        </tr>
+      </table>
+
+      <!-- Part II: Official Complete BIMCO GENCON 1994 Clauses -->
+      ${buildOfficialPartIIHtml()}
+
+      <!-- Contract Addendum -->
+      ${buildContractAddendumHtml(p)}
+
+      <!-- Part III: Additional Rider Clauses -->
+      ${buildPartIIIClausesHtml(p.riderClauses, p)}
+
+      <!-- Formal Signatures Block -->
+      <div class="cp-formal-signatures-block" style="page-break-inside: avoid; margin-top: 16px; padding-top: 12px; border-top: 2px solid #000000;">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 12px;">
+          <div style="border: 1px solid #000000; padding: 10px; background: #ffffff;">
+            <div style="font-weight: 900; font-size: 8pt; text-transform: uppercase; border-bottom: 1px solid #000000; padding-bottom: 4px; margin-bottom: 8px;">
+              FOR AND ON BEHALF OF THE OWNERS
+            </div>
+            <div style="font-size: 8.5pt; font-weight: bold; margin-bottom: 24px;">${p.ownerCompanyName}</div>
+            <div style="border-bottom: 1px solid #333333; margin-bottom: 4px;"></div>
+            <div style="display: flex; justify-content: space-between; font-size: 7pt; color: #444444;">
+              <span>Authorized Signature</span>
+              <span>Date &amp; Stamp</span>
+            </div>
+          </div>
+          <div style="border: 1px solid #000000; padding: 10px; background: #ffffff;">
+            <div style="font-weight: 900; font-size: 8pt; text-transform: uppercase; border-bottom: 1px solid #000000; padding-bottom: 4px; margin-bottom: 8px;">
+              FOR AND ON BEHALF OF THE CHARTERERS
+            </div>
+            <div style="font-size: 8.5pt; font-weight: bold; margin-bottom: 24px;">${p.chartererCompanyName}</div>
+            <div style="border-bottom: 1px solid #333333; margin-bottom: 4px;"></div>
+            <div style="display: flex; justify-content: space-between; font-size: 7pt; color: #444444;">
+              <span>Authorized Signature</span>
+              <span>Date &amp; Stamp</span>
+            </div>
+          </div>
+        </div>
+        <div style="text-align: center; font-size: 7pt; color: #666666;">
+          ARRANGED THROUGH: <strong>${isDirect ? 'Direct Deal (No Broker)' : (p.brokerDeskName || 'SeaCharter Core PRO Broker Desk')}</strong> · Ref: <strong>${p.charterPartyNumber}</strong> · Form: BIMCO GENCON 1994 Standard
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 /**

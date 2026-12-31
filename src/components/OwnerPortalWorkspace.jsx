@@ -24,6 +24,8 @@ import {
   ownerSubmitFinalRecap,
   partyVerifyCp,
   dispatchWorkflowEmail,
+  brokerGenerateAndSendCp,
+  brokerIssueFinalCp,
 } from '../services/recapWorkflowService.mjs';
 import { printCleanGenconDocument, downloadCpDraftEmlOrPdf, stabilizeGenconHtml } from '../utils/genconPrintHelper.mjs';
 import { buildSanitizedMandateProof, isDefinitiveRecapFinalized } from '../utils/mandateProofZeroLeak.mjs';
@@ -3866,9 +3868,10 @@ export function OwnerPortalWorkspace() {
         ...nominateFormData,
         riderClauses: riderArr,
       };
+      const inqId = selectedInquiry.id;
       const res = await ownerSubmitFinalRecap({
         workflow_id: currentWf?.id,
-        inquiry_id: selectedInquiry.id,
+        inquiry_id: inqId,
         fixture_id: selectedInquiry?.brokerFixtureId || selectedInquiry?.broker_fixture_id || currentWf?.fixture_id || undefined,
         ...proposalPayload,
         owner_proposal: proposalPayload,
@@ -3876,13 +3879,17 @@ export function OwnerPortalWorkspace() {
         role: 'OWNER',
       });
       if (res?.workflow) {
+        const wf = res.workflow;
         setOwnerWorkflowsMap((prev) => ({
           ...prev,
-          [selectedInquiry.id]: res.workflow,
+          [inqId]: wf,
+          ...(wf.inquiry_id ? { [wf.inquiry_id]: wf } : {}),
+          ...(wf.id ? { [wf.id]: wf } : {}),
         }));
       }
       setNominateVesselModalOpen(false);
-      maritimeAlert('✅ Buque nominado y propuesta de Fixture Final transmitida al Bróker.');
+      const isDirect = currentWf?.channel_mode === 'DIRECT' || (!selectedInquiry?.broker_fixture_id && !selectedInquiry?.brokerFixtureId && currentWf?.channel_mode !== 'BROKER');
+      maritimeAlert(isDirect ? '✅ Buque nominado y Fixture Recap definitivo transmitido al Cargador.' : '✅ Buque nominado y propuesta de Fixture Final transmitida al Bróker.');
     } catch (err) {
       console.error('[OwnerPortal] Error submitting owner proposal:', err);
       maritimeAlert('❌ Error al nominar buque: ' + (err.message || 'Error desconocido'));
@@ -3911,11 +3918,62 @@ export function OwnerPortalWorkspace() {
         maritimeAlert('✅ Conformidad con Charter Party (GENCON 94) sellada formalmente por el Armador.');
       } else {
         setOwnerCorrectionModalOpen(false);
-        maritimeAlert('✏️ Observaciones de corrección transmitidas al Bróker.');
+        const currentWf = ownerWorkflowsMap[selectedInquiryId];
+        const isDirect = currentWf?.channel_mode === 'DIRECT' || (!selectedInquiry?.broker_fixture_id && !selectedInquiry?.brokerFixtureId && currentWf?.channel_mode !== 'BROKER');
+        maritimeAlert(isDirect ? '✏️ Observaciones de corrección transmitidas al Cargador.' : '✏️ Observaciones de corrección transmitidas al Bróker.');
       }
     } catch (err) {
       console.error('[OwnerPortal] Error verifying CP:', err);
       maritimeAlert('❌ Error al verificar Charter Party: ' + err.message);
+    } finally {
+      setIsSubmittingOwnerAction(false);
+    }
+  };
+
+  const handleOwnerGenerateAndSendCp = async (workflowId) => {
+    setIsSubmittingOwnerAction(true);
+    try {
+      const res = await brokerGenerateAndSendCp({
+        workflow_id: workflowId,
+        send_for_verification: true,
+        role: 'OWNER',
+      });
+      if (res?.workflow && selectedInquiryId) {
+        setOwnerWorkflowsMap((prev) => ({
+          ...prev,
+          [selectedInquiryId]: res.workflow,
+          ...(res.workflow.inquiry_id ? { [res.workflow.inquiry_id]: res.workflow } : {}),
+          ...(res.workflow.id ? { [res.workflow.id]: res.workflow } : {}),
+        }));
+      }
+      maritimeAlert('✅ Borrador oficial de Charter Party GENCON 94 generado y transmitido al Cargador para verificación.');
+    } catch (err) {
+      console.error('[OwnerPortal] Error generating CP in direct channel:', err);
+      maritimeAlert('❌ Error al generar Charter Party: ' + (err.message || 'Error desconocido'));
+    } finally {
+      setIsSubmittingOwnerAction(false);
+    }
+  };
+
+  const handleOwnerIssueFinalCp = async (workflowId) => {
+    setIsSubmittingOwnerAction(true);
+    try {
+      const res = await brokerIssueFinalCp({
+        workflow_id: workflowId,
+        role: 'OWNER',
+      });
+      if (res?.workflow && selectedInquiryId) {
+        setOwnerWorkflowsMap((prev) => ({
+          ...prev,
+          [selectedInquiryId]: res.workflow,
+          ...(res.workflow.inquiry_id ? { [res.workflow.inquiry_id]: res.workflow } : {}),
+          ...(res.workflow.id ? { [res.workflow.id]: res.workflow } : {}),
+        }));
+      }
+      maritimeAlert('✅ Charter Party Definitiva formalizada y sellada digitalmente. Operación cerrada.');
+    } catch (err) {
+      console.error('[OwnerPortal] Error issuing final CP in direct channel:', err);
+      maritimeAlert('❌ Error al emitir Charter Party definitiva: ' + (err.message || 'Error desconocido'));
     } finally {
       setIsSubmittingOwnerAction(false);
     }
@@ -8657,89 +8715,112 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                   )}
 
                                   {/* FASE: CP_SENT_FOR_VERIFICATION */}
-                                  {isCpSentVerification && (
-                                    <div className="p-3.5 bg-white rounded-xl border border-blue-200 space-y-3">
-                                      <div className="flex items-center justify-between">
-                                        <span className="font-black text-xs text-blue-900 uppercase flex items-center gap-1.5">
-                                          <i className="fa-solid fa-file-contract text-blue-600"></i>
-                                          <span>Charter Party (GENCON 94) Emitida por el Bróker</span>
-                                        </span>
-                                        <span className="text-[9px] font-bold bg-blue-100 text-blue-800 px-2 py-0.5 rounded">
-                                          {isOwnerVerified ? 'Verificado por Armador OK' : 'Pendiente tu Verificación'}
-                                        </span>
-                                      </div>
+                                  {isCpSentVerification && (() => {
+                                    const isDirect = currentWorkflow?.channel_mode === 'DIRECT' || (!inq.broker_fixture_id && !inq.brokerFixtureId && currentWorkflow?.channel_mode !== 'BROKER');
+                                    const bothVerified = Boolean(currentWorkflow?.owner_cp_verified_at && currentWorkflow?.charterer_cp_verified_at);
 
-                                      {/* Visor amplio */}
-                                      {currentWorkflow?.charter_party_json?.editorState?.renderedHtml || currentWorkflow?.charter_party_json?.renderedHtml ? (
+                                    return (
+                                      <div className="p-3.5 bg-white rounded-xl border border-blue-200 space-y-3">
+                                        <div className="flex items-center justify-between">
+                                          <span className="font-black text-xs text-blue-900 uppercase flex items-center gap-1.5">
+                                            <i className="fa-solid fa-file-contract text-blue-600"></i>
+                                            <span>{isDirect ? tPortal('Charter Party (GENCON 94) Emitida para Verificación', lang) : tPortal('Charter Party (GENCON 94) Emitida por el Bróker', lang)}</span>
+                                          </span>
+                                          <span className="text-[9px] font-bold bg-blue-100 text-blue-800 px-2 py-0.5 rounded">
+                                            {isOwnerVerified ? 'Verificado por Armador OK' : 'Pendiente tu Verificación'}
+                                          </span>
+                                        </div>
+
+                                        {/* Visor amplio BIMCO GENCON 94 oficial - Idéntico en Pantalla e Impresión */}
                                         <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
                                           <div
                                             className="gencon-rendered-container w-full notranslate"
                                             translate="no"
                                             dangerouslySetInnerHTML={{
-                                              __html: stabilizeGenconHtml(currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml, currentWorkflow, inq)
+                                              __html: stabilizeGenconHtml(
+                                                currentWorkflow?.charter_party_json?.editorState?.renderedHtml || currentWorkflow?.charter_party_json?.renderedHtml || '',
+                                                currentWorkflow,
+                                                inq,
+                                                null
+                                              )
                                             }}
                                           />
                                         </div>
-                                      ) : (
-                                        <pre className="p-3.5 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner">
-                                          {currentWorkflow?.cp_document_text || 'Borrador de Charter Party emitido por el bróker.'}
-                                        </pre>
-                                      )}
 
-                                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            const renderedHtml = currentWorkflow?.charter_party_json?.editorState?.renderedHtml || currentWorkflow?.charter_party_json?.renderedHtml;
-                                            printCleanGenconDocument({
-                                              html: renderedHtml,
-                                              text: currentWorkflow?.cp_document_text,
-                                              title: `SeaCharter Core PRO - Charter Party ${currentWorkflow?.charter_party_number || ''}`,
-                                              sealInfo: isCpFinalIssued ? {
-                                                isFinal: true,
-                                                cpNumber: currentWorkflow?.charter_party_number,
-                                                issuedAt: currentWorkflow?.cp_final_issued_at,
-                                                ownerVerifiedAt: currentWorkflow?.owner_cp_verified_at,
-                                                chartererVerifiedAt: currentWorkflow?.charterer_cp_verified_at,
-                                              } : null,
-                                            });
-                                          }}
-                                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                                        >
-                                          <i className="fa-solid fa-print text-slate-600"></i>
-                                          <span>PDF / Imprimir</span>
-                                        </button>
+                                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const renderedHtml = currentWorkflow?.charter_party_json?.editorState?.renderedHtml || currentWorkflow?.charter_party_json?.renderedHtml;
+                                              printCleanGenconDocument({
+                                                html: renderedHtml,
+                                                text: currentWorkflow?.cp_document_text,
+                                                workflow: currentWorkflow,
+                                                inquiry: inq,
+                                                title: `SeaCharter Core PRO - Charter Party ${currentWorkflow?.charter_party_number || ''}`,
+                                                sealInfo: isCpFinalIssued ? {
+                                                  isFinal: true,
+                                                  cpNumber: currentWorkflow?.charter_party_number,
+                                                  issuedAt: currentWorkflow?.cp_final_issued_at,
+                                                  ownerVerifiedAt: currentWorkflow?.owner_cp_verified_at,
+                                                  chartererVerifiedAt: currentWorkflow?.charterer_cp_verified_at,
+                                                } : null,
+                                              });
+                                            }}
+                                            className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                          >
+                                            <i className="fa-solid fa-print text-slate-600"></i>
+                                            <span>PDF / Imprimir</span>
+                                          </button>
 
-                                        <button
-                                          type="button"
-                                          onClick={() => handleOwnerVerifyCp(currentWorkflow?.id, true)}
-                                          disabled={isSubmittingOwnerAction || isOwnerVerified}
-                                          data-solid-action="true"
-                                          style={{ color: '#ffffff', backgroundColor: isOwnerVerified ? '#047857' : '#059669', borderColor: '#047857' }}
-                                          className={`sc-btn-solid-emerald flex-1 py-2 px-3 rounded-xl font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer ${
-                                            isOwnerVerified
-                                              ? '!bg-emerald-700 !text-white'
-                                              : '!bg-emerald-600 hover:!bg-emerald-700 !text-white'
-                                          }`}
-                                        >
-                                          <i className="fa-solid fa-certificate"></i>
-                                          <span className="!text-white" style={{ color: '#ffffff' }}>{isOwnerVerified ? '✓ Conforme Sellado' : '✅ Conforme con Charter Party'}</span>
-                                        </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleOwnerVerifyCp(currentWorkflow?.id, true)}
+                                            disabled={isSubmittingOwnerAction || isOwnerVerified}
+                                            data-solid-action="true"
+                                            style={{ color: '#ffffff', backgroundColor: isOwnerVerified ? '#047857' : '#059669', borderColor: '#047857' }}
+                                            className={`sc-btn-solid-emerald flex-1 py-2 px-3 rounded-xl font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer ${
+                                              isOwnerVerified
+                                                ? '!bg-emerald-700 !text-white'
+                                                : '!bg-emerald-600 hover:!bg-emerald-700 !text-white'
+                                            }`}
+                                          >
+                                            <i className="fa-solid fa-certificate"></i>
+                                            <span className="!text-white" style={{ color: '#ffffff' }}>{isOwnerVerified ? '✓ Conforme Sellado' : '✅ Conforme con Charter Party'}</span>
+                                          </button>
 
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setOwnerCorrectionRemarks('');
-                                            setOwnerCorrectionModalOpen(true);
-                                          }}
-                                          className="py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
-                                        >
-                                          <i className="fa-solid fa-pen-to-square text-rose-600"></i>
-                                          <span>✏️ Solicitar corrección</span>
-                                        </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setOwnerCorrectionRemarks('');
+                                              setOwnerCorrectionModalOpen(true);
+                                            }}
+                                            className="py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
+                                          >
+                                            <i className="fa-solid fa-pen-to-square text-rose-600"></i>
+                                            <span>✏️ Solicitar corrección</span>
+                                          </button>
+                                        </div>
+
+                                        {/* Emisión final C/P directa por el armador si ambas partes han sellado su verificación */}
+                                        {isDirect && bothVerified && !isCpFinalIssued && (
+                                          <div className="pt-2 border-t border-blue-200">
+                                            <button
+                                              type="button"
+                                              onClick={() => handleOwnerIssueFinalCp(currentWorkflow.id)}
+                                              disabled={isSubmittingOwnerAction}
+                                              data-solid-action="true"
+                                              style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                              className="sc-btn-solid-emerald w-full py-2.5 px-3 rounded-xl !bg-emerald-600 hover:!bg-emerald-700 !text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+                                            >
+                                              <i className="fa-solid fa-stamp"></i>
+                                              <span className="!text-white" style={{ color: '#ffffff' }}>Emitir y Sellar Charter Party Definitiva (Cierre de Operación) →</span>
+                                            </button>
+                                          </div>
+                                        )}
                                       </div>
-                                    </div>
-                                  )}
+                                    );
+                                  })()}
 
                                   {/* FASE: CP_FINAL_ISSUED */}
                                   {isCpFinalIssued && (
@@ -8763,21 +8844,27 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                         </span>
                                       </div>
 
-                                      {currentWorkflow?.charter_party_json?.editorState?.renderedHtml || currentWorkflow?.charter_party_json?.renderedHtml ? (
-                                        <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
-                                          <div
-                                            className="gencon-rendered-container w-full notranslate"
-                                            translate="no"
-                                            dangerouslySetInnerHTML={{
-                                              __html: stabilizeGenconHtml(currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml, currentWorkflow, inq)
-                                            }}
-                                          />
-                                        </div>
-                                      ) : (
-                                        <pre className="p-3.5 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner">
-                                          {currentWorkflow?.cp_document_text || 'Charter Party Definitiva formalizada.'}
-                                        </pre>
-                                      )}
+                                      {/* Visor amplio oficial BIMCO GENCON 94 Sellado Definitivo */}
+                                      <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
+                                        <div
+                                          className="gencon-rendered-container w-full notranslate"
+                                          translate="no"
+                                          dangerouslySetInnerHTML={{
+                                            __html: stabilizeGenconHtml(
+                                              currentWorkflow?.charter_party_json?.editorState?.renderedHtml || currentWorkflow?.charter_party_json?.renderedHtml || '',
+                                              currentWorkflow,
+                                              inq,
+                                              {
+                                                isFinal: true,
+                                                cpNumber: currentWorkflow?.charter_party_number,
+                                                issuedAt: currentWorkflow?.cp_final_issued_at,
+                                                ownerVerifiedAt: currentWorkflow?.owner_cp_verified_at,
+                                                chartererVerifiedAt: currentWorkflow?.charterer_cp_verified_at,
+                                              }
+                                            )
+                                          }}
+                                        />
+                                      </div>
 
                                       <div className="flex flex-wrap items-center gap-2 pt-1">
                                         <button
@@ -8787,6 +8874,8 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                             printCleanGenconDocument({
                                               html: renderedHtml,
                                               text: currentWorkflow?.cp_document_text,
+                                              workflow: currentWorkflow,
+                                              inquiry: inq,
                                               title: `SeaCharter Core PRO - Charter Party Definitiva ${currentWorkflow?.charter_party_number || ''}`,
                                               sealInfo: {
                                                 isFinal: true,
@@ -8818,8 +8907,40 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                   )}
 
                                   {/* ESTADO INTERMEDIO O EN ESPERA CUANDO NO HAY ACCIÓN DIRECTA */}
-                                  {!isNominationRequired && !isCpSentVerification && !isCpFinalIssued && (
-                                    (!currentWorkflow || stage === 'PENDING' || stage === 'CHARTERER_DETAILS_SUBMITTED') ? (
+                                  {!isNominationRequired && !isCpSentVerification && !isCpFinalIssued && (() => {
+                                    const isDirect = currentWorkflow?.channel_mode === 'DIRECT' || (!inq.broker_fixture_id && !inq.brokerFixtureId && currentWorkflow?.channel_mode !== 'BROKER');
+
+                                    if (isDirect && (wfStage === 'RECAP_ACCEPTED_BY_CHARTERER' || wfStage === 'CP_DRAFT_READY')) {
+                                      return (
+                                        <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-300 space-y-2.5">
+                                          <div className="flex items-center justify-between">
+                                            <span className="font-black text-xs text-emerald-950 uppercase flex items-center gap-1.5">
+                                              <i className="fa-solid fa-file-signature text-emerald-700"></i>
+                                              <span>Paso 6/6 · El Cargador ha Aceptado el Fixture Recap</span>
+                                            </span>
+                                            <span className="text-[9px] font-bold bg-emerald-200 text-emerald-900 px-2 py-0.5 rounded">
+                                              Recap Confirmado Clean
+                                            </span>
+                                          </div>
+                                          <p className="text-[11px] text-emerald-900 leading-relaxed">
+                                            El cargador ha aceptado formalmente el Fixture Recap definitivo. Como armador directo, genera y emite el borrador de Charter Party (GENCON 94) para la doble verificación digital.
+                                          </p>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleOwnerGenerateAndSendCp(currentWorkflow.id)}
+                                            disabled={isSubmittingOwnerAction}
+                                            data-solid-action="true"
+                                            style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                            className="sc-btn-solid-emerald w-full py-2.5 px-3 rounded-xl !bg-emerald-600 hover:!bg-emerald-700 !text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+                                          >
+                                            <i className="fa-solid fa-file-contract"></i>
+                                            <span className="!text-white" style={{ color: '#ffffff' }}>Generar y Enviar Borrador Charter Party (GENCON 94) →</span>
+                                          </button>
+                                        </div>
+                                      );
+                                    }
+
+                                    return (!currentWorkflow || stage === 'PENDING' || stage === 'CHARTERER_DETAILS_SUBMITTED') ? (
                                       (inq.status === 'PENDING' && !currentWorkflow) ? (
                                         <div className="p-3.5 bg-amber-50/80 rounded-xl border border-amber-200 text-xs text-amber-900 space-y-1.5">
                                           <div className="flex items-center gap-1.5 font-bold">
@@ -8848,11 +8969,13 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                           <span>{tPortal('Nominación y Propuesta Transmitidas', lang)}</span>
                                         </div>
                                         <p className="text-[11px] text-purple-800 leading-relaxed">
-                                          {tPortal('✓ Propuesta y buque nominado enviados al Bróker. Esperando borrador de Charter Party (GENCON 94) para verificación.', lang)}
+                                          {isDirect
+                                            ? tPortal('✓ Propuesta y buque nominado enviados al Cargador. Esperando borrador de Charter Party (GENCON 94) para verificación.', lang)
+                                            : tPortal('✓ Propuesta y buque nominado enviados al Bróker. Esperando borrador de Charter Party (GENCON 94) para verificación.', lang)}
                                         </p>
                                       </div>
-                                    )
-                                  )}
+                                    );
+                                  })()}
                                 </div>
                               );
                             })()}
@@ -8934,26 +9057,78 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                         </div>
                                       )}
 
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        {contactEmail ? (
-                                          <a
-                                            href={mailtoHref}
-                                            data-solid-action="true"
-                                            style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                            className="sc-btn-solid-emerald flex-1 py-1.5 px-3 !bg-emerald-600 hover:!bg-emerald-700 !text-white rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs whitespace-nowrap"
-                                          >
-                                            <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Enviar Fixture Recap por Email', lang)}</span>
-                                          </a>
-                                        ) : null}
-                                        <button
-                                          type="button"
-                                          onClick={() => handleCopyChartererDetails(inq)}
-                                          className="py-1.5 px-3 bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100/50 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                                        >
-                                          {copiedChartererId === inq.id && <span>✓ </span>}
-                                          <span>{copiedChartererId === inq.id ? tPortal('Datos copiados al portapapeles', lang) : tPortal('Copiar datos', lang)}</span>
-                                        </button>
-                                      </div>
+                                      {(() => {
+                                        const currentWorkflow = currentWf || ownerWorkflowsMap?.[inq.id] || null;
+                                        const isRecapIssued = Boolean(
+                                          isFixed ||
+                                          isOnSubs ||
+                                          (currentWorkflow && [
+                                            'OWNER_RECAP_PROPOSED',
+                                            'SENT_TO_CHARTERER',
+                                            'RECAP_SENT_TO_CHARTERER',
+                                            'FINAL_RECAP_SENT_TO_CHARTERER',
+                                            'RECAP_ACCEPTED_BY_CHARTERER',
+                                            'CP_DRAFT_READY',
+                                            'CP_DRAFT_GENERATED',
+                                            'CP_SENT_FOR_VERIFICATION',
+                                            'CP_FINAL_ISSUED'
+                                          ].includes(currentWorkflow.workflow_stage)) ||
+                                          Boolean(currentWorkflow?.recap_text) ||
+                                          Boolean(currentWorkflow?.owner_proposal_json) ||
+                                          Boolean(currentWorkflow?.owner_recap_submitted_at) ||
+                                          Boolean(inq.recapText || inq.recap_text)
+                                        );
+
+                                        return (
+                                          <div className="space-y-2 w-full">
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setOwnerInquiryActiveTab('recap_cp');
+                                                if (!isRecapIssued) {
+                                                  handleOpenNominateVesselModal(inq, currentWorkflow);
+                                                }
+                                              }}
+                                              data-solid-action="true"
+                                              style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                              className="sc-btn-solid-emerald w-full py-2.5 px-4 rounded-xl !bg-emerald-600 hover:!bg-emerald-700 !text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer text-center whitespace-nowrap"
+                                            >
+                                              <i className="fa-solid fa-file-signature text-xs"></i>
+                                              <span className="!text-white" style={{ color: '#ffffff' }}>
+                                                {isRecapIssued
+                                                  ? tPortal('Ver Fixture Recap Emitido →', lang)
+                                                  : tPortal('Emitir y Enviar Fixture Recap →', lang)}
+                                              </span>
+                                            </button>
+
+                                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                              {contactEmail ? (
+                                                <a
+                                                  href={`mailto:${contactEmail}?subject=${encodeURIComponent(`[SeaCharter Core PRO] ${inq.cargoProduct || 'Cargo'} - ${inq.polName || ''} / ${inq.podName || ''}`)}`}
+                                                  className="flex-1 min-w-[120px] px-3 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap text-center"
+                                                  title={tPortal('Escribir email', lang)}
+                                                >
+                                                  <i className="fa-regular fa-envelope text-slate-500"></i>
+                                                  <span>{tPortal('Escribir email', lang)}</span>
+                                                </a>
+                                              ) : null}
+
+                                              <button
+                                                type="button"
+                                                onClick={() => handleCopyChartererDetails(inq)}
+                                                className="flex-1 min-w-[120px] px-3 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition flex items-center justify-center gap-1 cursor-pointer shadow-2xs whitespace-nowrap"
+                                              >
+                                                {copiedChartererId === inq.id && <span>✓ </span>}
+                                                <span>
+                                                  {copiedChartererId === inq.id
+                                                    ? tPortal('✓ Copiado', lang)
+                                                    : tPortal('Copiar resumen', lang)}
+                                                </span>
+                                              </button>
+                                            </div>
+                                          </div>
+                                        );
+                                      })()}
                                     </div>
                                   );
                                 })()
@@ -10753,10 +10928,22 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 space-y-4 text-slate-800 animate-in fade-in zoom-in-95 duration-150">
             <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
               <span>✏️</span>
-              <span>Solicitar Corrección en Charter Party al Bróker</span>
+              <span>{(() => {
+                const currentWf = ownerWorkflowsMap[selectedInquiryId];
+                const inq = selectedInquiry;
+                const isDirect = currentWf?.channel_mode === 'DIRECT' || (!inq?.broker_fixture_id && !inq?.brokerFixtureId && currentWf?.channel_mode !== 'BROKER');
+                return isDirect ? tPortal('Solicitar Corrección en Charter Party al Cargador', lang) : tPortal('Solicitar Corrección en Charter Party al Bróker', lang);
+              })()}</span>
             </h4>
             <p className="text-xs text-slate-600">
-              Detalla qué cláusulas o términos del borrador C/P (GENCON 94) requieren modificación por parte del Bróker.
+              {(() => {
+                const currentWf = ownerWorkflowsMap[selectedInquiryId];
+                const inq = selectedInquiry;
+                const isDirect = currentWf?.channel_mode === 'DIRECT' || (!inq?.broker_fixture_id && !inq?.brokerFixtureId && currentWf?.channel_mode !== 'BROKER');
+                return isDirect
+                  ? 'Detalla qué cláusulas o términos del borrador C/P (GENCON 94) requieren modificación por parte de la contraparte.'
+                  : 'Detalla qué cláusulas o términos del borrador C/P (GENCON 94) requieren modificación por parte del Bróker.';
+              })()}
             </p>
             <textarea
               rows={4}
@@ -10785,7 +10972,12 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                 disabled={isSubmittingOwnerAction}
                 className="px-4 py-2 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-700 text-white transition shadow-xs cursor-pointer"
               >
-                Enviar Observaciones al Bróker
+                {(() => {
+                  const currentWf = ownerWorkflowsMap[selectedInquiryId];
+                  const inq = selectedInquiry;
+                  const isDirect = currentWf?.channel_mode === 'DIRECT' || (!inq?.broker_fixture_id && !inq?.brokerFixtureId && currentWf?.channel_mode !== 'BROKER');
+                  return isDirect ? tPortal('Enviar Observaciones al Cargador', lang) : tPortal('Enviar Observaciones al Bróker', lang);
+                })()}
               </button>
             </div>
           </div>

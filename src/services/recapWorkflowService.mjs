@@ -112,9 +112,11 @@ export async function brokerSendToOwner(payload = {}, options = {}) {
  * Phase 3: Owner nominates vessel & submits final recap conditions
  */
 export async function ownerSubmitFinalRecap(payload = {}, options = {}) {
+  const inquiryId = payload.inquiry_id || payload.inquiryId || options.inquiry_id || options.inquiryId;
   return requestWorkflow('POST', RECAP_WORKFLOW_ENDPOINT, {
     action: 'owner_submit_final_recap',
     ...payload,
+    ...(inquiryId ? { inquiry_id: inquiryId } : {}),
     role: payload.role || 'OWNER',
   }, options);
 }
@@ -142,14 +144,18 @@ export async function chartererAcceptRecap(payload = {}, options = {}) {
 }
 
 /**
- * Phase 6: Broker generates draft Charter Party & sends for double verification
+ * Phase 6: Broker (or Owner in direct channel) generates draft Charter Party & sends for double verification
  */
 export async function brokerGenerateAndSendCp(payload = {}, options = {}) {
+  const role = payload.role || options.role || 'BROKER';
   return requestWorkflow('POST', RECAP_WORKFLOW_ENDPOINT, {
     action: 'broker_generate_and_send_cp',
     ...payload,
-    role: payload.role || 'BROKER',
-  }, options);
+    role,
+  }, {
+    ...options,
+    role,
+  });
 }
 
 /**
@@ -164,14 +170,18 @@ export async function partyVerifyCp(payload = {}, options = {}) {
 }
 
 /**
- * Phase 8: Broker executes and issues final Charter Party upon double verification
+ * Phase 8: Broker (or Owner in direct channel) executes and issues final Charter Party upon double verification
  */
 export async function brokerIssueFinalCp(payload = {}, options = {}) {
+  const role = payload.role || options.role || 'BROKER';
   return requestWorkflow('POST', RECAP_WORKFLOW_ENDPOINT, {
     action: 'broker_issue_final_cp',
     ...payload,
-    role: payload.role || 'BROKER',
-  }, options);
+    role,
+  }, {
+    ...options,
+    role,
+  });
 }
 
 /**

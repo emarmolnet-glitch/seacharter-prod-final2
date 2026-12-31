@@ -425,4 +425,126 @@ test('6. Cuenta de cargador real aislada (org 38da202f-...) puede aceptar su ofe
   );
 });
 
+test('8. Bajo Plan 60 € (Cargador Básico), el botón "Aceptar Fixture Recap" y handleChartererAcceptRecap NO disparan "Aceptar Recap" ni openPlanUpgradeModal', () => {
+  // 1. Verificación en ShipperPortalWorkspace.jsx: botones de recap y C/P poseen atributos de exención
+  const freshWorkspaceSource = readFileSync(path.resolve('./src/components/ShipperPortalWorkspace.jsx'), 'utf8');
+
+  assert.match(
+    freshWorkspaceSource,
+    /handleChartererAcceptRecap[\s\S]*?data-plan-gate-exempt="true"[\s\S]*?data-allow-charterer-60="true"/,
+    'Botón de Aceptar Fixture Recap debe incluir data-plan-gate-exempt="true" y data-allow-charterer-60="true"'
+  );
+  assert.match(
+    freshWorkspaceSource,
+    /setRecapAdjustModalOpen[\s\S]*?data-plan-gate-exempt="true"[\s\S]*?data-allow-charterer-60="true"/,
+    'Botón de Solicitar ajuste de Recap debe incluir data-plan-gate-exempt="true" y data-allow-charterer-60="true"'
+  );
+  assert.match(
+    freshWorkspaceSource,
+    /handleChartererVerifyCp[\s\S]*?data-plan-gate-exempt="true"[\s\S]*?data-allow-charterer-60="true"/,
+    'Botón de Conforme con Charter Party debe incluir data-plan-gate-exempt="true" y data-allow-charterer-60="true"'
+  );
+
+  // 2. Simulación en el interceptor de clics de index.html
+  const freshIndexHtml = readFileSync(path.resolve('./index.html'), 'utf8');
+  let upgradeRequested = null;
+  let clickPrevented = false;
+
+  const sandbox = {
+    window: {
+      isCharterer60Mode: () => true,
+      getAccountRoleLock: () => 'charterer',
+      openPlanUpgradeModal: (label) => {
+        upgradeRequested = label;
+      },
+    },
+  };
+
+  const listenerComment = '// Interceptor delegado en fase de captura para bloquear clics externos cuando está activo el plan 60 € o rol restringido';
+  const listenerStart = freshIndexHtml.indexOf("document.addEventListener('click', function(e) {", freshIndexHtml.indexOf(listenerComment));
+  const listenerEnd = freshIndexHtml.indexOf('}, true);', listenerStart);
+  const handlerFnCode = freshIndexHtml.slice(listenerStart + "document.addEventListener('click', ".length, listenerEnd + 1);
+
+  function makeMockElement({ id = '', className = '', textContent = '', attributes = {}, parent = null }) {
+    const el = {
+      id,
+      className,
+      textContent,
+      dataset: {},
+      getAttribute: (k) => attributes[k] || (k === 'id' ? id : (k === 'class' ? className : null)),
+      parent,
+      closest: (sel) => {
+        const selectors = sel.split(',').map((s) => s.trim());
+        for (const s of selectors) {
+          if (s.startsWith('#') && el.id === s.slice(1)) return el;
+          if (s.startsWith('.') && el.className.split(/\s+/).includes(s.slice(1))) return el;
+          if (s.startsWith('[') && s.endsWith(']')) {
+            const attrMatch = s.slice(1, -1).match(/^([a-zA-Z0-9_-]+)(?:="([^"]*)")?$/);
+            if (attrMatch) {
+              const [, attrName, attrVal] = attrMatch;
+              if (attrVal !== undefined) {
+                if (el.getAttribute(attrName) === attrVal) return el;
+              } else {
+                if (el.getAttribute(attrName) != null) return el;
+              }
+            }
+          }
+          if (s === 'button') return el;
+        }
+        return el.parent ? el.parent.closest(sel) : null;
+      },
+    };
+    return el;
+  }
+
+  function simulateClick(element) {
+    upgradeRequested = null;
+    clickPrevented = false;
+    const mockEvent = {
+      target: element,
+      preventDefault: () => { clickPrevented = true; },
+      stopPropagation: () => {},
+    };
+    const ctx = { ...sandbox, e: mockEvent };
+    vm.runInNewContext(`(${handlerFnCode})(e);`, ctx);
+    return { upgradeRequested, clickPrevented };
+  }
+
+  // A) Clic en botón "✅ Aceptar Fixture Recap"
+  const acceptRecapBtn = makeMockElement({
+    textContent: '✅ Aceptar Fixture Recap',
+    attributes: { 'data-plan-gate-exempt': 'true', 'data-allow-charterer-60': 'true', 'data-solid-action': 'true' },
+  });
+  const resAccept = simulateClick(acceptRecapBtn);
+  assert.equal(resAccept.upgradeRequested, null, 'El botón "Aceptar Fixture Recap" NUNCA debe disparar openPlanUpgradeModal');
+  assert.equal(resAccept.clickPrevented, false, 'El botón "Aceptar Fixture Recap" debe permitir el clic sin preventDefault');
+
+  // B) Clic en modal de confirmación con texto "Aceptar Recap" (#btn-confirm-modal-confirm)
+  const confirmDialogBtn = makeMockElement({
+    id: 'btn-confirm-modal-confirm',
+    textContent: 'Aceptar Recap',
+    attributes: { 'data-plan-gate-exempt': 'true', 'data-allow-charterer-60': 'true', 'data-solid-action': 'true' },
+  });
+  const resConfirm = simulateClick(confirmDialogBtn);
+  assert.equal(resConfirm.upgradeRequested, null, 'Hacer clic en "Aceptar Recap" NUNCA debe disparar openPlanUpgradeModal');
+  assert.equal(resConfirm.clickPrevented, false, 'El clic en "Aceptar Recap" debe permitirse normalmente');
+
+  // C) Clic en botón "✏️ Solicitar ajuste"
+  const adjustBtn = makeMockElement({
+    textContent: '✏️ Solicitar ajuste',
+    attributes: { 'data-plan-gate-exempt': 'true', 'data-allow-charterer-60': 'true' },
+  });
+  const resAdjust = simulateClick(adjustBtn);
+  assert.equal(resAdjust.upgradeRequested, null, 'El botón "Solicitar ajuste" NUNCA debe disparar openPlanUpgradeModal');
+
+  // D) Clic en botón "✅ Conforme con Charter Party"
+  const verifyCpBtn = makeMockElement({
+    textContent: '✅ Conforme con Charter Party',
+    attributes: { 'data-plan-gate-exempt': 'true', 'data-allow-charterer-60': 'true' },
+  });
+  const resVerify = simulateClick(verifyCpBtn);
+  assert.equal(resVerify.upgradeRequested, null, 'El botón "Conforme con Charter Party" NUNCA debe disparar openPlanUpgradeModal');
+});
+
+
 
