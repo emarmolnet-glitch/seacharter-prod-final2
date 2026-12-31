@@ -13721,6 +13721,40 @@ export default function BrokerDeskWorkspace() {
 
           {/* Contenido de la Sub-Pestaña Activa: Filas Aireadas (py-3 px-4) en Lista Limpia */}
           <div className="flex-1 min-h-0 p-3 overflow-y-auto">
+            {isAgentSubTab && (
+              currentCargoSelectedVessel ? (
+                <div className="bg-emerald-50 border border-emerald-300 text-emerald-950 rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs mb-3">
+                  <div className="flex items-center gap-2 truncate">
+                    <span className="bg-emerald-600 text-white text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full shrink-0">
+                      SELECCIONADO
+                    </span>
+                    <span className="font-bold truncate">
+                      {currentCargoSelectedVessel.vesselName || currentCargoSelectedVessel.name}
+                      {currentCargoSelectedVessel.vesselImo || currentCargoSelectedVessel.imo ? ` (IMO ${currentCargoSelectedVessel.vesselImo || currentCargoSelectedVessel.imo})` : ''}
+                      {currentCargoSelectedVessel.dwt ? ` · ${Number(currentCargoSelectedVessel.dwt).toLocaleString('de-DE')} DWT` : ''}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedVesselByCargo((prev) => ({ ...prev, [activeCargoId]: null }))}
+                    className="text-slate-500 hover:text-rose-600 font-bold text-xs cursor-pointer shrink-0"
+                  >
+                    &times; Quitar
+                  </button>
+                </div>
+              ) : (
+                <div className="bg-slate-50 border border-slate-200 text-slate-600 rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-xs mb-3">
+                  <span>Sin buque seleccionado. La PDA se abrirá con los datos del expediente / TBN</span>
+                  <button
+                    type="button"
+                    onClick={() => setMatchingActiveSubTab('shipowners')}
+                    className="text-sky-700 hover:text-sky-900 font-bold underline cursor-pointer"
+                  >
+                    Elegir buque en Armadores
+                  </button>
+                </div>
+              )
+            )}
             {isLoadingMatching ? (
               <div className="p-8 text-center text-slate-500">
                 <i className="fa-solid fa-spinner animate-spin text-2xl mb-2 text-sky-600"></i>
@@ -16444,6 +16478,26 @@ export default function BrokerDeskWorkspace() {
                                 </div>
 
                                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+                                  <div className="sm:col-span-4">
+                                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                                      Seleccionar Consignatario (DataBridge / Cartera)
+                                    </label>
+                                    <select
+                                      value={pdaInviteSelectedAgentKeyMap[f.id] || 'MANUAL'}
+                                      onChange={(e) => handleSelectDataBridgeAgent(f.id, e.target.value, pdaPortAgentsMap[activePdaLeg === 'ORIGIN' ? drawerRouteInfo.loadPort : drawerRouteInfo.dischargePort] || [])}
+                                      className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 text-xs text-slate-900 bg-white font-bold focus:ring-1 focus:ring-blue-500"
+                                    >
+                                      <option value="MANUAL">— Escribir consignatario manualmente (no registrado) —</option>
+                                      <optgroup label="Agencias Portuarias DataBridge">
+                                        {(pdaPortAgentsMap[activePdaLeg === 'ORIGIN' ? drawerRouteInfo.loadPort : drawerRouteInfo.dischargePort] || []).map((ag) => (
+                                          <option key={ag.company_id || ag.id || ag.company_name} value={ag.company_id || ag.id || ag.company_name}>
+                                            {ag.company_name} ({ag.port_name || 'Puerto'})
+                                          </option>
+                                        ))}
+                                      </optgroup>
+                                    </select>
+                                  </div>
+
                                   <div>
                                     <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Puerto / Escala *</label>
                                     <select

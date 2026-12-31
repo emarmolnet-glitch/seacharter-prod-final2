@@ -1,5 +1,6 @@
 import type { Config } from "@netlify/functions";
 import { getPool } from "../../db/index.js";
+import { extractOwnerSession } from "./_shared/owner-auth-helper.js";
 
 const headers = {
   "content-type": "application/json; charset=utf-8",
@@ -148,6 +149,108 @@ async function lookupVesselCoordinates(
   return coordMap;
 }
 
+const STATIC_PORT_COUNTRIES: Record<string, string> = {
+  bejaia: "DZ",
+  skikda: "DZ",
+  algiers: "DZ",
+  arzew: "DZ",
+  oran: "DZ",
+  annaba: "DZ",
+  barcelona: "ES",
+  valencia: "ES",
+  algeciras: "ES",
+  bilbao: "ES",
+  tarragona: "ES",
+  cartagena: "ES",
+  castellon: "ES",
+  sevilla: "ES",
+  huelva: "ES",
+  aveiro: "PT",
+  lisbon: "PT",
+  leixoes: "PT",
+  sines: "PT",
+  rotterdam: "NL",
+  amsterdam: "NL",
+  antwerp: "BE",
+  gent: "BE",
+  hamburg: "DE",
+  bremen: "DE",
+  monopoli: "IT",
+  genoa: "IT",
+  livorno: "IT",
+  ravenna: "IT",
+  trieste: "IT",
+  marseille: "FR",
+  fos: "FR",
+  lehavre: "FR",
+  dunkirk: "FR",
+  casablanca: "MA",
+  tangermed: "MA",
+  dakar: "SN",
+  douala: "CM",
+  lagos: "NG",
+  abidjan: "CI",
+  tema: "GH",
+  constanta: "RO",
+  sfax: "TN",
+  tampa: "US",
+};
+
+async function resolveCountryForPort(portInput: string, explicitCountry = ""): Promise<string> {
+  const cleanExp = String(explicitCountry || "").trim().toUpperCase();
+  if (/^[A-Z]{2}$/.test(cleanExp)) {
+    return cleanExp;
+  }
+
+  const cleanPort = String(portInput || "").trim();
+  if (!cleanPort) return "";
+
+  // 1. Direct 2-letter country code
+  if (/^[A-Za-z]{2}$/.test(cleanPort)) {
+    return cleanPort.toUpperCase();
+  }
+
+  // 2. Extract country code in parenthesis e.g. "Valencia (ES)", "Skikda (DZ)"
+  const parenMatch = cleanPort.match(/\(([A-Za-z]{2})\)/);
+  if (parenMatch && parenMatch[1]) {
+    return parenMatch[1].toUpperCase();
+  }
+
+  // 3. UN/LOCODE detection e.g. "ESVLC", "DZSKI"
+  const unlocodeMatch = cleanPort.match(/^([A-Za-z]{2})\s*([A-Za-z0-9]{3})$/);
+  if (unlocodeMatch && unlocodeMatch[1]) {
+    return unlocodeMatch[1].toUpperCase();
+  }
+
+  // 4. Static normalized lookup
+  const norm = cleanPort.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+  if (STATIC_PORT_COUNTRIES[norm]) {
+    return STATIC_PORT_COUNTRIES[norm];
+  }
+
+  // 5. Neon Database query to ports_master
+  try {
+    const pool = getPool();
+    const res = await pool.query<{ country_code: string }>(
+      `SELECT country_code FROM ports_master 
+       WHERE UPPER(TRIM(port_name)) = UPPER(TRIM($1)) 
+          OR UPPER(TRIM(unlocode)) = UPPER(TRIM($1))
+       LIMIT 1;`,
+      [cleanPort.replace(/\s*\([A-Za-z]{2}\)$/, "")]
+    );
+    if (res.rows && res.rows[0]?.country_code) {
+      const dbCode = String(res.rows[0].country_code).trim().toUpperCase();
+      if (/^[A-Z]{2}$/.test(dbCode)) {
+        return dbCode;
+      }
+    }
+  } catch (dbErr) {
+    console.warn("[broker-match] Note looking up port country in Neon ports_master:", dbErr);
+  }
+
+  return "";
+}
+
 export default async function handler(request: Request) {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers });
@@ -157,8 +260,28 @@ export default async function handler(request: Request) {
     return Response.json({ success: false, error: "Method not allowed" }, { status: 405, headers });
   }
 
+  // Multi-tenant check: CHARTERER is strictly forbidden
+  const authSession = await extractOwnerSession(request).catch(() => null);
+  const role = (request.headers.get("x-role") || "").trim().toUpperCase();
+  if (authSession?.role === "CHARTERER" || role === "CHARTERER") {
+    return Response.json(
+      { success: false, error: "Acceso denegado. El rol Fletador (CHARTERER) no tiene acceso al directorio de agentes portuarios (HTTP 403 Forbidden)." },
+      { status: 403, headers }
+    );
+  }
+
   try {
     const requestUrl = new URL(request.url);
+
+    // Resolve parameter aliases
+    const polParam = requestUrl.searchParams.get("polName") || requestUrl.searchParams.get("pol") || requestUrl.searchParams.get("loadPort") || "";
+    const podParam = requestUrl.searchParams.get("podName") || requestUrl.searchParams.get("pod") || requestUrl.searchParams.get("dischargePort") || "";
+    const loadCountryParam = requestUrl.searchParams.get("loadCountry") || requestUrl.searchParams.get("polCountry") || requestUrl.searchParams.get("pol_country_code") || "";
+    const dischCountryParam = requestUrl.searchParams.get("dischargeCountry") || requestUrl.searchParams.get("podCountry") || requestUrl.searchParams.get("pod_country_code") || "";
+
+    const resolvedLoadCountry = await resolveCountryForPort(polParam, loadCountryParam);
+    const resolvedDischCountry = await resolveCountryForPort(podParam, dischCountryParam);
+
     const dataBridgeOrigin =
       process.env.DATA_BRIDGE_PROXY_ORIGIN ||
       process.env.DATA_BRIDGE_API_URL ||
@@ -167,6 +290,11 @@ export default async function handler(request: Request) {
 
     const targetUrl = new URL("/api/broker-match", dataBridgeOrigin.replace(/\/+$/, "") + "/");
     targetUrl.search = requestUrl.search;
+
+    if (polParam) targetUrl.searchParams.set("polName", polParam);
+    if (podParam) targetUrl.searchParams.set("podName", podParam);
+    if (resolvedLoadCountry) targetUrl.searchParams.set("loadCountry", resolvedLoadCountry);
+    if (resolvedDischCountry) targetUrl.searchParams.set("dischargeCountry", resolvedDischCountry);
 
     const forwardHeaders = new Headers({
       Accept: "application/json",

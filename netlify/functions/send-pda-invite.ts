@@ -4,6 +4,7 @@ import { getPool } from '../../db/index.js';
 import { emitReputationEvent } from './_shared/databridge-reputation.js';
 import { normalizeLanguageCode, appendLangToUrl } from './_shared/email-templates.js';
 import { enrichVesselSpecsFromMaster } from './_shared/vessel-pda-specs.js';
+import { extractOwnerSession, checkTenantAccess } from './_shared/owner-auth-helper.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -43,6 +44,34 @@ function formatSafeIsoDate(d: any): string | null {
 function appendLangIfEn(url: string, isEnOrLang: any): string {
   const targetLang = typeof isEnOrLang === 'string' ? isEnOrLang : (isEnOrLang ? 'en' : 'es');
   return appendLangToUrl(url, targetLang);
+}
+
+function isRoutableEmail(email: string): boolean {
+  if (!email || !email.includes('@')) return false;
+  const domain = email.split('@').pop()?.toLowerCase().trim() || '';
+  if (!domain || domain.includes(' ')) return false;
+  if (
+    domain === 'localhost' ||
+    domain.endsWith('.local') ||
+    domain.endsWith('.test') ||
+    domain.endsWith('.invalid') ||
+    domain.endsWith('.example')
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function sanitizeBccList(rawBcc: string[], toList: string[]): string[] {
+  const toLowerSet = new Set(toList.map((e) => String(e).toLowerCase().trim()));
+  const cleaned: string[] = [];
+  for (const item of rawBcc) {
+    const em = String(item || '').toLowerCase().trim();
+    if (em && isRoutableEmail(em) && !toLowerSet.has(em) && !cleaned.includes(em)) {
+      cleaned.push(em);
+    }
+  }
+  return cleaned;
 }
 
 function formatLaycanRange(from: any, to: any, fallback?: string): string {
@@ -570,9 +599,18 @@ export default async (request: Request, _context: Context) => {
     );
   }
 
-  // Role authorization check: BROKER, OWNER, ADMIN, SUPER_ADMIN
-  const role = (request.headers.get('x-role') || '').trim().toUpperCase();
-  if (role && !['BROKER', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(role)) {
+  // Role authorization check: BROKER, OWNER, ADMIN, SUPER_ADMIN. Strictly block CHARTERER.
+  const authSession = await extractOwnerSession(request).catch(() => null);
+  const headerRole = (request.headers.get('x-role') || '').trim().toUpperCase();
+  const effectiveRole = (authSession?.role || headerRole || 'BROKER').toUpperCase();
+
+  if (authSession?.role === 'CHARTERER' || headerRole === 'CHARTERER') {
+    return Response.json(
+      { ok: false, error: 'Acceso denegado. Los fletadores (CHARTERER) no tienen permisos para solicitar o gestionar PDAs (HTTP 403 Forbidden).' },
+      { status: 403, headers: CORS_HEADERS }
+    );
+  }
+  if (!['BROKER', 'OWNER', 'ADMIN', 'SUPER_ADMIN'].includes(effectiveRole)) {
     return Response.json(
       { ok: false, error: 'Acceso no autorizado. Se requiere rol de Bróker, Armador o Administrador.' },
       { status: 403, headers: CORS_HEADERS }
@@ -594,6 +632,8 @@ export default async (request: Request, _context: Context) => {
   const {
     fixtureId,
     fixture_id,
+    inquiryId,
+    inquiry_id,
     portRole,
     port_role,
     portName,
@@ -661,6 +701,34 @@ export default async (request: Request, _context: Context) => {
 
   // Support draft mode for Outlook (.EML)
   const sendEmail = inputSendEmail !== false && inputSendEmailCamel !== false;
+
+  // Multi-tenant check on inquiry ownership
+  const rawInquiryId = String(inquiry_id || inquiryId || body.inquiry_id || body.inquiryId || '').trim();
+  let inquiryRecord: any = null;
+  if (rawInquiryId) {
+    const inqRes = await pool.query(`SELECT * FROM cargo_inquiries WHERE id::text = $1 LIMIT 1;`, [rawInquiryId]);
+    if (!inqRes.rows || inqRes.rows.length === 0) {
+      return Response.json(
+        { ok: false, error: 'Consulta de carga (inquiry) no encontrada.' },
+        { status: 404, headers: CORS_HEADERS }
+      );
+    }
+    inquiryRecord = inqRes.rows[0];
+
+    if (effectiveRole === 'OWNER') {
+      const callerOrgId = (authSession?.organizationId || request.headers.get('x-organization-id') || '').trim();
+      const hasAccess = authSession
+        ? checkTenantAccess(authSession, String(inquiryRecord.owner_org_id))
+        : Boolean(callerOrgId && String(inquiryRecord.owner_org_id).toLowerCase() === callerOrgId.toLowerCase());
+
+      if (!hasAccess || !callerOrgId) {
+        return Response.json(
+          { ok: false, error: 'Acceso denegado. No tiene permisos para gestionar PDAs de otra organización armadora (HTTP 403 Forbidden).' },
+          { status: 403, headers: CORS_HEADERS }
+        );
+      }
+    }
+  }
 
   const effectiveFixtureId = fixtureId || fixture_id;
   const normalizedPortRole = String(portRole || port_role || 'POL').trim().toUpperCase();
@@ -885,6 +953,16 @@ export default async (request: Request, _context: Context) => {
       }
     }
 
+    if (!fixture && inquiryRecord) {
+      const fixInqRes = await pool.query(
+        `SELECT * FROM broker_fixtures WHERE owner_inquiry_id::text = $1 OR id::text = $2 ORDER BY id DESC LIMIT 1;`,
+        [String(inquiryRecord.id), String(inquiryRecord.broker_fixture_id || '')]
+      );
+      if (fixInqRes.rows && fixInqRes.rows.length > 0) {
+        fixture = fixInqRes.rows[0];
+      }
+    }
+
     // If fixture not found or not provided, create lightweight draft
     if (!fixture) {
       const draftBrokerUserId = (request.headers.get('x-user-id') || 'broker').trim();
@@ -906,38 +984,77 @@ export default async (request: Request, _context: Context) => {
         ''
       ).trim() || null;
 
-      const insertDraftRes = await pool.query(
-        `INSERT INTO broker_fixtures (
-           broker_user_id,
-           company_id,
-           counterparty_name,
-           counterparty_email,
-           load_port,
-           discharge_port,
-           cargo_type,
-           quantity_mt,
-           vessel_name,
-           vessel_imo,
-           status,
-           timeline_events_json,
-           created_at,
-           updated_at
-         ) VALUES (
-           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'INDICATION', '[]'::jsonb, NOW(), NOW()
-         ) RETURNING *;`,
-        [
-          draftBrokerUserId,
-          effectiveCompanyId ? Number(effectiveCompanyId) : null,
-          primaryAgency.agencyName,
-          primaryAgency.agencyEmail,
-          draftLoadPort,
-          draftDischargePort,
-          draftCargoType,
-          draftQuantityMt,
-          draftVesselName,
-          draftVesselImo,
-        ]
-      );
+      let insertDraftRes;
+      if (inquiryRecord?.id) {
+        await pool.query('ALTER TABLE broker_fixtures ADD COLUMN IF NOT EXISTS owner_inquiry_id text;').catch(() => {});
+        insertDraftRes = await pool.query(
+          `INSERT INTO broker_fixtures (
+             broker_user_id,
+             owner_inquiry_id,
+             company_id,
+             counterparty_name,
+             counterparty_email,
+             load_port,
+             discharge_port,
+             cargo_type,
+             quantity_mt,
+             vessel_name,
+             vessel_imo,
+             status,
+             timeline_events_json,
+             created_at,
+             updated_at
+           ) VALUES (
+             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'INDICATION', '[]'::jsonb, NOW(), NOW()
+           ) RETURNING *;`,
+          [
+            draftBrokerUserId,
+            String(inquiryRecord.id),
+            effectiveCompanyId ? Number(effectiveCompanyId) : null,
+            primaryAgency.agencyName,
+            primaryAgency.agencyEmail,
+            draftLoadPort,
+            draftDischargePort,
+            draftCargoType,
+            draftQuantityMt,
+            draftVesselName,
+            draftVesselImo,
+          ]
+        );
+      } else {
+        insertDraftRes = await pool.query(
+          `INSERT INTO broker_fixtures (
+             broker_user_id,
+             company_id,
+             counterparty_name,
+             counterparty_email,
+             load_port,
+             discharge_port,
+             cargo_type,
+             quantity_mt,
+             vessel_name,
+             vessel_imo,
+             status,
+             timeline_events_json,
+             created_at,
+             updated_at
+           ) VALUES (
+             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'INDICATION', '[]'::jsonb, NOW(), NOW()
+           ) RETURNING *;`,
+          [
+            draftBrokerUserId,
+            effectiveCompanyId ? Number(effectiveCompanyId) : null,
+            primaryAgency.agencyName,
+            primaryAgency.agencyEmail,
+            draftLoadPort,
+            draftDischargePort,
+            draftCargoType,
+            draftQuantityMt,
+            draftVesselName,
+            draftVesselImo,
+          ]
+        );
+      }
       fixture = insertDraftRes.rows[0];
     }
 
@@ -1284,25 +1401,39 @@ export default async (request: Request, _context: Context) => {
         // Dispatch via Resend to single recipient (Zero-Leak)
         let emailSent = false;
         let emailError: string | null = null;
+        let bccSkippedReason: string | null = null;
 
         if (resendApiKey) {
           try {
+            const agencyTo = agency.agencyEmail.trim();
+            const bccCandidates: string[] = [];
+            if (shouldSendCopyToBroker && normalizedBrokerEmail) {
+              bccCandidates.push(normalizedBrokerEmail);
+            }
+            if (Array.isArray(inputBccEmails)) bccCandidates.push(...inputBccEmails);
+            if (Array.isArray(inputBccEmailsUnderscore)) bccCandidates.push(...inputBccEmailsUnderscore);
+
+            const sanitizedBcc = sanitizeBccList(bccCandidates, [agencyTo]);
+            if (bccCandidates.length > 0 && sanitizedBcc.length === 0) {
+              bccSkippedReason = 'BCC omitido: contiene dominio de prueba (.local, .test) o coincide con el destinatario.';
+            }
+
             const emailPayload: any = {
               from: resendFromEmail,
-              to: [agency.agencyEmail],
+              to: [agencyTo],
               subject: emailSubject,
               html: emailHtml,
               text: emailText,
             };
 
-            if (shouldSendCopyToBroker && normalizedBrokerEmail) {
+            if (sanitizedBcc.length > 0) {
+              emailPayload.bcc = sanitizedBcc;
+            }
+            if (normalizedBrokerEmail && isRoutableEmail(normalizedBrokerEmail)) {
               emailPayload.reply_to = normalizedBrokerEmail;
-              if (normalizedBrokerEmail !== agency.agencyEmail.toLowerCase()) {
-                emailPayload.bcc = [normalizedBrokerEmail];
-              }
             }
 
-            const resendRes = await fetch('https://api.resend.com/emails', {
+            let resendRes = await fetch('https://api.resend.com/emails', {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -1310,6 +1441,23 @@ export default async (request: Request, _context: Context) => {
               },
               body: JSON.stringify(emailPayload),
             });
+
+            // Reintento automático sin BCC si Resend rechaza la llamada con BCC
+            if (!resendRes.ok && emailPayload.bcc && emailPayload.bcc.length > 0) {
+              const firstErr = await resendRes.json().catch(() => ({}));
+              console.warn('[send-pda-invite] Initial Resend dispatch with BCC failed, retrying without BCC:', firstErr);
+              bccSkippedReason = `Copia BCC omitida tras rechazo de Resend: ${firstErr.message || resendRes.statusText}`;
+
+              delete emailPayload.bcc;
+              resendRes = await fetch('https://api.resend.com/emails', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${resendApiKey}`,
+                },
+                body: JSON.stringify(emailPayload),
+              });
+            }
 
             if (resendRes.ok) {
               emailSent = true;
@@ -1520,25 +1668,39 @@ export default async (request: Request, _context: Context) => {
 
     let emailSent = false;
     let emailError: string | null = null;
+    let bccSkippedReason: string | null = null;
 
     if (resendApiKey) {
       try {
+        const primaryTo = primaryAgency.agencyEmail.trim();
+        const bccCandidates: string[] = [];
+        if (shouldSendCopyToBroker && normalizedBrokerEmail) {
+          bccCandidates.push(normalizedBrokerEmail);
+        }
+        if (Array.isArray(inputBccEmails)) bccCandidates.push(...inputBccEmails);
+        if (Array.isArray(inputBccEmailsUnderscore)) bccCandidates.push(...inputBccEmailsUnderscore);
+
+        const sanitizedBcc = sanitizeBccList(bccCandidates, [primaryTo]);
+        if (bccCandidates.length > 0 && sanitizedBcc.length === 0) {
+          bccSkippedReason = 'BCC omitido: contiene dominio de prueba (.local, .test) o coincide con el destinatario.';
+        }
+
         const emailPayload: any = {
           from: resendFromEmail,
-          to: [primaryAgency.agencyEmail],
+          to: [primaryTo],
           subject: emailSubject,
           html: emailHtml,
           text: emailText,
         };
 
-        if (shouldSendCopyToBroker && normalizedBrokerEmail) {
+        if (sanitizedBcc.length > 0) {
+          emailPayload.bcc = sanitizedBcc;
+        }
+        if (normalizedBrokerEmail && isRoutableEmail(normalizedBrokerEmail)) {
           emailPayload.reply_to = normalizedBrokerEmail;
-          if (normalizedBrokerEmail !== primaryAgency.agencyEmail.toLowerCase()) {
-            emailPayload.bcc = [normalizedBrokerEmail];
-          }
         }
 
-        const resendRes = await fetch('https://api.resend.com/emails', {
+        let resendRes = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1546,6 +1708,23 @@ export default async (request: Request, _context: Context) => {
           },
           body: JSON.stringify(emailPayload),
         });
+
+        // Reintento automático sin BCC si Resend rechaza la llamada con BCC
+        if (!resendRes.ok && emailPayload.bcc && emailPayload.bcc.length > 0) {
+          const firstErr = await resendRes.json().catch(() => ({}));
+          console.warn('[send-pda-invite] Initial Resend dispatch with BCC failed, retrying without BCC:', firstErr);
+          bccSkippedReason = `Copia BCC omitida tras rechazo de Resend: ${firstErr.message || resendRes.statusText}`;
+
+          delete emailPayload.bcc;
+          resendRes = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${resendApiKey}`,
+            },
+            body: JSON.stringify(emailPayload),
+          });
+        }
 
         if (resendRes.ok) {
           emailSent = true;
@@ -1583,6 +1762,7 @@ export default async (request: Request, _context: Context) => {
         failedCount: emailSent ? 0 : 1,
         broker_copy_sent: brokerCopySent,
         broker_copy_email: normalizedBrokerEmail || null,
+        bcc_skipped_reason: bccSkippedReason || undefined,
       },
       { status: 200, headers: CORS_HEADERS }
     );

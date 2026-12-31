@@ -26,7 +26,8 @@ export function buildInquiryEventSignature(inq) {
     inq.verification_status === 'VERIFIED_PENDING_REVIEW'
   );
   const createdAt = inq.createdAt || inq.created_at || '';
-  return `${status}|${chartererResponseStatus}|${acceptedByChartererAt}|${counterOfferAt}|${contactUnlockedAt}|${hasMandate ? '1' : '0'}|${createdAt}`;
+  const pdaCount = inq.pdasCount || (Array.isArray(inq.sharedPdas) ? inq.sharedPdas.length : 0);
+  return `${status}|${chartererResponseStatus}|${acceptedByChartererAt}|${counterOfferAt}|${contactUnlockedAt}|${hasMandate ? '1' : '0'}|${createdAt}|${pdaCount}`;
 }
 
 /**
@@ -114,9 +115,25 @@ export function classifyOwnerInquiryEvent(inq, prevSig = null) {
   );
 
   let prevHadMandate = false;
+  let prevPdaCount = 0;
   if (prevSig) {
     const parts = prevSig.split('|');
     prevHadMandate = parts[5] === '1';
+    prevPdaCount = Number(parts[7] || 0);
+  }
+
+  const currentPdaCount = Number(inq.pdasCount || (Array.isArray(inq.sharedPdas) ? inq.sharedPdas.length : 0));
+  if (prevSig && currentPdaCount > prevPdaCount) {
+    return {
+      type: 'PDA_RECEIVED',
+      title: { es: 'Nueva PDA recibida', en: 'New PDA quote received', fr: 'Nouvelle PDA reçue' },
+      description: {
+        es: `Nueva proforma de costes portuarios disponible para ${inq.polName || 'POL'} / ${inq.podName || 'POD'}`,
+        en: `New port disbursement account quote available for ${inq.polName || 'POL'} / ${inq.podName || 'POD'}`,
+        fr: `Nouvelle proforma de débours portuaires disponible pour ${inq.polName || 'POL'} / ${inq.podName || 'POD'}`
+      },
+      filterId: inq.status || 'ALL'
+    };
   }
 
   if (prevSig && !prevHadMandate && hasMandate) {

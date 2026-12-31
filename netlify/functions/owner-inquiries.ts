@@ -1317,6 +1317,53 @@ export default async (request: Request, context: Context) => {
       const combinedInquiries = [...inquiries, ...guestInquiries];
       combinedInquiries.sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
+      // Conteo real de PDAs recibidas por consulta (pdasCount)
+      try {
+        const inqIds = combinedInquiries.map((i: any) => String(i.id)).filter(Boolean);
+        const fixIds = combinedInquiries.map((i: any) => String(i.brokerFixtureId || i.broker_fixture_id || '')).filter(Boolean);
+        const allTargets = Array.from(new Set([
+          ...inqIds,
+          ...inqIds.map((id) => `INQ-${id}`),
+          ...fixIds,
+        ]));
+
+        if (allTargets.length > 0) {
+          const pdaCountRes = await pool.query(`
+            SELECT fixture_id, COUNT(*)::int AS cnt
+            FROM pda_owner_shares
+            WHERE fixture_id = ANY($1)
+            GROUP BY fixture_id;
+          `, [allTargets]);
+
+          const rowCounts: Record<string, number> = {};
+          for (const r of pdaCountRes.rows) {
+            rowCounts[String(r.fixture_id)] = Number(r.cnt || 0);
+          }
+
+          for (const inq of combinedInquiries) {
+            const idStr = String(inq.id);
+            const inqKey = `INQ-${idStr}`;
+            const fixKey = String(inq.brokerFixtureId || inq.broker_fixture_id || '');
+            const count = (rowCounts[idStr] || 0) + (rowCounts[inqKey] || 0) + (fixKey ? (rowCounts[fixKey] || 0) : 0);
+            inq.pdasCount = count;
+            inq.pdas_count = count;
+          }
+        } else {
+          for (const inq of combinedInquiries) {
+            inq.pdasCount = 0;
+            inq.pdas_count = 0;
+          }
+        }
+      } catch (pdaCntErr) {
+        console.warn('[owner-inquiries] Note computing pdasCount:', pdaCntErr);
+        for (const inq of combinedInquiries) {
+          if (inq.pdasCount === undefined) {
+            inq.pdasCount = 0;
+            inq.pdas_count = 0;
+          }
+        }
+      }
+
       // Sincronización de Historial de Recaps para Armador (Multi-Tenant & Zero-Leak)
       let portalRecaps: any[] = [];
       try {

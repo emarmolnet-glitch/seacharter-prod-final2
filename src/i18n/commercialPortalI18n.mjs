@@ -1475,6 +1475,17 @@ export const COMMERCIAL_PORTAL_FR_TRANSLATIONS = {
   "Mostrar Vista Previa HTML": "Afficher l'Aperçu HTML",
   "Ocultar Vista Previa": "Masquer l'Aperçu",
   "Enviar Invitación Portal PDA (Resend)": "Envoyer l'Invitation Portail PDA (Resend)",
+  "Agentes & PDAs (POL / POD)": "Agents Portuaires & PDAs (POL / POD)",
+  "Agentes POL": "Agents POL",
+  "Agentes POD": "Agents POD",
+  "PDAs Recibidas": "PDAs Reçues",
+  "Solicitar PDA": "Demander PDA",
+  "Subir / Analizar PDF de PDA": "Télécharger / Analyser PDF de PDA",
+  "Aplicar a Calculadora": "Appliquer au Calculateur",
+  "✓ Aplicada a Calculadora": "✓ Appliqué au Calculateur",
+  "Nueva PDA recibida": "Nouvelle PDA reçue",
+  "Solicitud a agente manual": "Demande à agent manuel",
+  "Ver / Descargar PDF": "Voir / Télécharger PDF",
 
   // Tarjetas del Radar POL (OWN y CHR)
   "Prompt en POL": "Prompt au POL",

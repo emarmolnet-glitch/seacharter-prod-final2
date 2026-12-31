@@ -31,6 +31,8 @@ import { printCleanGenconDocument, downloadCpDraftEmlOrPdf, stabilizeGenconHtml 
 import { buildSanitizedMandateProof, isDefinitiveRecapFinalized } from '../utils/mandateProofZeroLeak.mjs';
 import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
 import { buildNegotiationChecklist } from '../utils/negotiationChecklist.mjs';
+import PortAgentsAndPdasModal from './pda/PortAgentsAndPdasModal.jsx';
+import { mostrarAvisoCabeceraMadre, mostrarGloboProactivo, lanzarAlertaProactivaMadre } from '../utils/madreProactiveBridge.js';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
@@ -1183,6 +1185,9 @@ export function OwnerPortalWorkspace() {
   const [ownerInquiryActiveTab, setOwnerInquiryActiveTab] = useState('quote');
   const [isOwnerChecklistExpanded, setIsOwnerChecklistExpanded] = useState(false);
 
+  // State: Modal de Agentes & PDAs (POL / POD)
+  const [isPortAgentsModalOpen, setIsPortAgentsModalOpen] = useState(false);
+
   // State: Circuito Cerrado Fixture Recap & Charter Party
   const [ownerWorkflowsMap, setOwnerWorkflowsMap] = useState({});
 
@@ -1362,6 +1367,7 @@ export function OwnerPortalWorkspace() {
   const [sharedPdas, setSharedPdas] = useState([]);
   const [isLoadingSharedPdas, setIsLoadingSharedPdas] = useState(false);
   const [appliedPdaId, setAppliedPdaId] = useState(null);
+  const [appliedPdaByLeg, setAppliedPdaByLeg] = useState({ POL: null, POD: null });
 
   const fetchSharedPdasForInquiry = useCallback(async (inq) => {
     if (!inq) {
@@ -1818,6 +1824,9 @@ export function OwnerPortalWorkspace() {
     }
     if (al.inquiryId) {
       setSelectedInquiryId(al.inquiryId);
+    }
+    if (al.type === 'PDA_RECEIVED') {
+      setIsPortAgentsModalOpen(true);
     }
     markInquirySeenHandler(al.inquiryId);
     setIsBellOpen(false);
@@ -2789,7 +2798,7 @@ export function OwnerPortalWorkspace() {
       if (!isUnauthLocked && isVisible && isOwnerViewActive && !authBlockedRef.current && !authRequired) {
         reloadInquiriesSilently();
       }
-    }, 45000);
+    }, 25000);
 
     return () => {
       clearInterval(pollInterval);
@@ -5139,6 +5148,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     }
 
     setAppliedPdaId(share.id);
+    setAppliedPdaByLeg((prev) => ({ ...prev, [role]: share.id }));
     if (typeof window.showToast === 'function') {
       window.showToast(`✨ PDA de ${share.port_name || role} ($${amountVal.toLocaleString()}) aplicada a ${role} en la Calculadora`);
     }
@@ -8232,6 +8242,23 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                 </div>
                               )}
 
+                              {/* Botón Agentes & PDAs (POL / POD) */}
+                              <div className="pt-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setIsPortAgentsModalOpen(true)}
+                                  className="w-full px-3 py-2 text-xs rounded-xl font-bold transition flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-300"
+                                >
+                                  <i className="fa-solid fa-file-invoice-dollar text-sky-600"></i>
+                                  <span>{tPortal('Agentes & PDAs (POL / POD)', lang)}</span>
+                                  {safeSharedPdas.length > 0 && (
+                                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-emerald-600 text-white shadow-2xs">
+                                      {safeSharedPdas.length}
+                                    </span>
+                                  )}
+                                </button>
+                              </div>
+
                               {/* Acción Calcular con Cerebro.ia */}
                               {inq.status !== 'REJECTED' && !isDeclined && (
                                 <div className="pt-2">
@@ -8499,7 +8526,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                       const totalUsd = Number(p.total_pda_usd || share.total_pda_usd || 0);
                                       const currency = p.currency || 'USD';
                                       const breakdown = p.breakdown || {};
-                                      const isApplied = appliedPdaId === share.id;
+                                      const isApplied = appliedPdaByLeg?.[role] === share.id || appliedPdaId === share.id;
 
                                       return (
                                         <div
@@ -10610,6 +10637,44 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         isOpen={showKycOnboardingModal}
         onClose={() => setShowKycOnboardingModal(false)}
         onCreated={handleKycCreated}
+      />
+
+      {/* Modal de Agentes & PDAs (POL / POD) sin salir a DataBridge */}
+      <PortAgentsAndPdasModal
+        isOpen={isPortAgentsModalOpen}
+        onClose={() => setIsPortAgentsModalOpen(false)}
+        inquiry={selectedInquiry}
+        fleet={fleet}
+        ownerEmail={session?.user?.email || ''}
+        ownerOrgId={session?.user?.organizationId || session?.organizationId || selectedInquiry?.ownerOrgId}
+        onApplyPdaToCalculator={handleApplySharedPdaToCalculator}
+        appliedPdaId={appliedPdaId}
+        appliedPdaByLeg={appliedPdaByLeg}
+        t={tPortal}
+        lang={lang}
+        onPdaReceivedNotification={(pdaNotice) => {
+          if (!pdaNotice) return;
+          const port = pdaNotice.port || 'Puerto';
+          const leg = pdaNotice.port_role || 'POL';
+          const agent = pdaNotice.agency_name || 'Agente';
+          const amount = pdaNotice.total_pda_usd ? `$${Number(pdaNotice.total_pda_usd).toLocaleString()} USD` : '';
+          const noticeText = `Nueva PDA recibida · ${port} (${leg}) · ${agent}: ${amount}`;
+          try {
+            mostrarAvisoCabeceraMadre(noticeText, noticeText);
+            mostrarGloboProactivo(noticeText, noticeText);
+            lanzarAlertaProactivaMadre('pda_recibida', {
+              port,
+              port_role: leg,
+              agency_name: agent,
+              total_pda_usd: pdaNotice.total_pda_usd,
+              inquiry_id: pdaNotice.inquiry_id || selectedInquiry?.id,
+            });
+          } catch (_) {}
+          notifySuccess(noticeText, 'MADRE · Proforma PDA Recibida');
+          if (selectedInquiry) {
+            fetchSharedPdasForInquiry(selectedInquiry);
+          }
+        }}
       />
 
       {/* ========================================================================= */}
