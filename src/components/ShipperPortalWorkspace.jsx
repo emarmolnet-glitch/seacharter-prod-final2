@@ -25,6 +25,7 @@ import {
 import { printCleanGenconDocument, downloadCpDraftEmlOrPdf, stabilizeGenconHtml } from '../utils/genconPrintHelper.mjs';
 import { buildSanitizedMandateProof } from '../utils/mandateProofZeroLeak.mjs';
 import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
+import { buildNegotiationChecklist } from '../utils/negotiationChecklist.mjs';
 import { formatFleetOpenDate, formatLaycanRange } from '../utils/ownerFleetDateHelper.mjs';
 import {
   evaluarPublicacionCargaSinMandato,
@@ -215,6 +216,57 @@ function jumpToEstimator(targetElementId) {
   }
 }
 
+/**
+ * Auto-selección inteligente de pestaña para el detalle de carga del Portal Cargador:
+ * - FIXED, ON_SUBS, CP_FINAL_ISSUED, CP_SENT_FOR_VERIFICATION, RECAP_SENT_TO_CHARTERER -> 'recap_cp'
+ * - Tiene ofertas recibidas, contraoferta o contacto desbloqueado sin estar aún en C/P -> 'offers'
+ * - Resto de casos (carga nueva / pendiente sin ofertas) -> 'cargo'
+ */
+export function computeInitialChartererCargoTab(cargo, workflow) {
+  const stage = String(workflow?.workflow_stage || '').toUpperCase();
+  const status = String(cargo?.status || '').toUpperCase();
+
+  // 1. FIXED, ON_SUBS, CP_FINAL_ISSUED, CP_SENT_FOR_VERIFICATION, RECAP_SENT_TO_CHARTERER -> 'recap_cp'
+  if (
+    status === 'FIXED' ||
+    status === 'ON_SUBS' ||
+    status === 'CP_FINAL_ISSUED' ||
+    status === 'ACCEPTED' ||
+    stage === 'FIXED' ||
+    stage === 'ON_SUBS' ||
+    stage === 'CP_FINAL_ISSUED' ||
+    stage === 'CP_SENT_FOR_VERIFICATION' ||
+    stage === 'RECAP_SENT_TO_CHARTERER' ||
+    stage === 'FINAL_RECAP_SENT_TO_CHARTERER' ||
+    stage === 'SENT_TO_CHARTERER' ||
+    stage === 'RECAP_ACCEPTED_BY_CHARTERER' ||
+    stage === 'CP_DRAFT_READY' ||
+    stage === 'CP_DRAFT_GENERATED' ||
+    stage === 'OWNER_RECAP_PROPOSED' ||
+    stage === 'SENT_TO_OWNER_FOR_RECAP' ||
+    stage === 'CHARTERER_DETAILS_SUBMITTED'
+  ) {
+    return 'recap_cp';
+  }
+
+  // 2. Tiene ofertas recibidas, contraoferta o contacto desbloqueado sin estar aún en C/P -> 'offers'
+  const hasOffers =
+    status === 'QUOTED' ||
+    status === 'COUNTER_OFFER' ||
+    status === 'ACCEPTED_PENDING_OWNER' ||
+    status === 'CONTACT_UNLOCKED' ||
+    Boolean(cargo?.ownerResponse?.quoteFreightUsd) ||
+    Boolean(cargo?.quotedFreightRate) ||
+    (Array.isArray(cargo?.offers) && cargo.offers.length > 0);
+
+  if (hasOffers) {
+    return 'offers';
+  }
+
+  // 3. Resto de casos (carga nueva / pendiente sin ofertas) -> 'cargo'
+  return 'cargo';
+}
+
 export default function ShipperPortalWorkspace() {
   const { lang } = useCommercialPortalLang();
   // Diccionario unificado estático: tPortal traduce a EN si lang === 'en', y preserva ES base para español y lenguajes secundarios.
@@ -346,7 +398,7 @@ export default function ShipperPortalWorkspace() {
   const [filterMinDwt, setFilterMinDwt] = useState('');
   const [filterMaxDwt, setFilterMaxDwt] = useState('');
   const [filterMaxDraft, setFilterMaxDraft] = useState('');
-  const [filterVesselType, setFilterVesselType] = useState('');
+  const [filterVesselType, setFilterVesselType] = useState('COMMERCIAL'); // 'COMMERCIAL' (por defecto) | 'BULK_GENERAL' | 'CEMENT' | 'REEFER' | 'TANKER' | 'RORO' | 'ALL'
   const [radarOnlyAnchored, setRadarOnlyAnchored] = useState(false);
   const [radarOnlyBallast, setRadarOnlyBallast] = useState(false);
   const [radarResults, setRadarResults] = useState(null);
@@ -356,6 +408,16 @@ export default function ShipperPortalWorkspace() {
   const [activeBlindSpecVessel, setActiveBlindSpecVessel] = useState(null);
   const hasTriggeredInitialRadar = useRef(false);
 
+  // Detalle de Carga: Acordeón de checklist y 3 pestañas clicables
+  const [chartererCargoActiveTab, setChartererCargoActiveTab] = useState('cargo'); // 'cargo' | 'offers' | 'recap_cp'
+  const [isChartererChecklistExpanded, setIsChartererChecklistExpanded] = useState(false);
+
+  // Historial de Recaps: Filtros y tarjetas plegadas
+  const [recapsSearchQuery, setRecapsSearchQuery] = useState('');
+  const [recapsModeFilter, setRecapsModeFilter] = useState('ALL'); // 'ALL' | 'FINAL' | 'ON_SUBS'
+  const [showDraftHistory, setShowDraftHistory] = useState(false);
+  const [expandedRecapIds, setExpandedRecapIds] = useState(() => new Set());
+
   // =========================================================================
   // State & Effects: Panel Checklist & Decisión del Cargador
   // =========================================================================
@@ -363,6 +425,15 @@ export default function ShipperPortalWorkspace() {
 
   // State: Circuito Cerrado Fixture Recap & Charter Party
   const [inquiryWorkflowsMap, setInquiryWorkflowsMap] = useState({});
+
+  // Auto-selección inteligente de pestaña y reseteo de acordeón al abrir un expediente
+  useEffect(() => {
+    if (selectedShipperInquiry) {
+      const currentWf = inquiryWorkflowsMap[selectedShipperInquiry.id];
+      setChartererCargoActiveTab(computeInitialChartererCargoTab(selectedShipperInquiry, currentWf));
+      setIsChartererChecklistExpanded(false);
+    }
+  }, [selectedShipperInquiryId]);
   const [chartererDetailsModalOpen, setChartererDetailsModalOpen] = useState(false);
   const [detailsFormData, setDetailsFormData] = useState({
     companyName: '',
@@ -1467,7 +1538,9 @@ export default function ShipperPortalWorkspace() {
       if (filterMinDwt) params.set('minDwt', String(filterMinDwt));
       if (filterMaxDwt) params.set('maxDwt', String(filterMaxDwt));
       if (filterMaxDraft) params.set('maxDraft', String(filterMaxDraft));
-      if (filterVesselType) params.set('vesselType', String(filterVesselType));
+      if (filterVesselType && filterVesselType !== 'COMMERCIAL' && filterVesselType !== 'ALL') {
+        params.set('vesselType', String(filterVesselType));
+      }
       if (radarOnlyAnchored) params.set('onlyAnchored', '1');
       if (radarOnlyBallast) params.set('onlyBallast', '1');
       params.set('blind', '1');
@@ -1508,6 +1581,52 @@ export default function ShipperPortalWorkspace() {
       executeRadarSearch();
     }
   }, [activeTab, executeRadarSearch]);
+
+  // Filtrado reactivo de buques en el Radar de Tonelaje (Solo en Lastre + Tipo de Buque)
+  const filteredRadarVessels = useMemo(() => {
+    const raw = radarResults?.vessels;
+    if (!Array.isArray(raw)) return [];
+
+    return raw.filter((v) => {
+      const type = String(v.vessel_type || '').toUpperCase();
+      const isPassenger =
+        type.includes('PASSENGER') ||
+        type.includes('FERRY') ||
+        type.includes('CRUISE') ||
+        type.includes('PLEASURE') ||
+        type.includes('YACHT');
+
+      // 1. Filtro de Tipo de Buque (por defecto 'COMMERCIAL' excluye pasaje/ferry/crucero/recreo)
+      if (filterVesselType === 'COMMERCIAL' || !filterVesselType) {
+        if (isPassenger) return false;
+      } else if (filterVesselType === 'BULK_GENERAL') {
+        if (!type.includes('BULK') && !type.includes('GENERAL') && !type.includes('CARGO')) return false;
+      } else if (filterVesselType === 'CEMENT') {
+        if (!type.includes('CEMENT') && !type.includes('SILO')) return false;
+      } else if (filterVesselType === 'REEFER') {
+        if (!type.includes('REEFER') && !type.includes('REFRIGERATED')) return false;
+      } else if (filterVesselType === 'TANKER') {
+        if (!type.includes('TANKER') && !type.includes('OIL') && !type.includes('CHEMICAL')) return false;
+      } else if (filterVesselType === 'RORO') {
+        if (!type.includes('RO-RO') && !type.includes('RORO') && !type.includes('VEHICLE')) return false;
+      } else if (filterVesselType === 'ALL') {
+        // Todos (incl. Pasaje) -> sin filtro de tipo
+      }
+
+      // 2. Filtro de Lastre: solo en estado real de lastre (excluyendo buques cargados, parciales o sin confirmación de lastre y pasaje)
+      if (radarOnlyBallast) {
+        if (v.load_condition !== 'BALLAST') return false;
+        if (isPassenger) return false;
+      }
+
+      // 3. Filtro de Fondeo
+      if (radarOnlyAnchored) {
+        if (!v.is_anchored) return false;
+      }
+
+      return true;
+    });
+  }, [radarResults?.vessels, radarOnlyBallast, radarOnlyAnchored, filterVesselType]);
 
   const handleRequestQuoteFromVessel = (vessel) => {
     const polLabel = radarResults?.pol?.unlocode || radarResults?.pol?.port_name || selectedPol?.unlocode || selectedPol?.port_name || polSearchQuery || '';
@@ -2388,12 +2507,40 @@ Departamento de Fletamentos
     }
   }, [activeTab]);
 
+  // KPI: Operaciones en Marcha sincronizado con Recaps y Workflows FIXED / ON_SUBS
+  const activeOperationsCount = useMemo(() => {
+    const activeRefs = new Set();
+
+    inquiries.forEach((inq) => {
+      const wf = inquiryWorkflowsMap[inq.id];
+      const stage = String(wf?.workflow_stage || '').toUpperCase();
+      const status = String(inq.status || '').toUpperCase();
+      const isWfActive = stage === 'ON_SUBS' || stage === 'FIXED' || stage === 'CP_FINAL_ISSUED' || stage === 'CP_SENT_FOR_VERIFICATION';
+      const isInqActive = status === 'ON_SUBS' || status === 'FIXED' || status === 'CP_FINAL_ISSUED' || status === 'CONTACT_UNLOCKED';
+      if (isWfActive || isInqActive) {
+        const refKey = wf?.charter_party_number || inq.reference || inq.id;
+        activeRefs.add(String(refKey));
+      }
+    });
+
+    recapsList.forEach((r) => {
+      const isRecapActive = r.mode === 'final' || r.mode === 'on_subs' || r.is_fixed || r.status === 'FIXED' || r.status === 'ON_SUBS';
+      if (isRecapActive) {
+        const refKey = r.fixture_id || r.reference || r.charter_party_number || r.id;
+        activeRefs.add(String(refKey));
+      }
+    });
+
+    return activeRefs.size;
+  }, [inquiries, inquiryWorkflowsMap, recapsList]);
+
   useEffect(() => {
     const badgesData = {
       totalInquiriesCount: stats.total,
       unreadInquiriesCount: unreadCount,
       kycLevel: company.kycLevel,
       recapsCount: recapsList.length,
+      activeOperationsCount,
     };
     if (window.ShipperPortalBridge) {
       window.ShipperPortalBridge.updateBadges(badgesData);
@@ -2401,7 +2548,7 @@ Departamento de Fletamentos
     try {
       window.dispatchEvent(new CustomEvent('seacharter:shipper-badges-sync', { detail: badgesData }));
     } catch (_) {}
-  }, [stats.total, unreadCount, company.kycLevel, recapsList.length]);
+  }, [stats.total, unreadCount, company.kycLevel, recapsList.length, activeOperationsCount]);
 
   return (
     <div
@@ -3133,8 +3280,8 @@ Departamento de Fletamentos
           <div className="w-full max-w-none px-4 lg:px-6 space-y-6 min-w-0" aria-label={tPortal('Mis Cargas & Respuestas', lang)}>
             {!selectedShipperInquiry ? (
               <>
-                {/* 3 KPIs Resumen Compactos */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {/* 4 KPIs Resumen Compactos */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="bg-white px-4 py-3 rounded-xl border border-slate-200/90 shadow-2xs flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <span className="text-xl">📦</span>
@@ -3183,6 +3330,23 @@ Departamento de Fletamentos
                   </div>
                   <span className="text-[10px] text-slate-400 hidden xl:inline font-medium">
                     {tPortal('Ofertas de flete remitidas por armadores', lang)}
+                  </span>
+                </div>
+
+                <div className="bg-white px-4 py-3 rounded-xl border border-slate-200/90 shadow-2xs flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <span className="text-xl">📜</span>
+                    <div>
+                      <span className="text-[10px] font-bold text-indigo-700 uppercase tracking-wider block">
+                        {tPortal('Operaciones en Marcha', lang)}
+                      </span>
+                      <span className="text-lg font-black text-indigo-700 leading-tight block">
+                        {activeOperationsCount}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-[10px] text-slate-400 hidden xl:inline font-medium">
+                    {tPortal('Fijadas, On Subs o con C/P emitida', lang)}
                   </span>
                 </div>
               </div>
@@ -3426,17 +3590,37 @@ Departamento de Fletamentos
           ) : (
             (() => {
               const inq = selectedShipperInquiry;
-              const isUnread = unreadIds.has(inq.id);
+              const currentWf = inquiryWorkflowsMap[inq.id] || null;
+              const isFixed = inq.status === 'FIXED' || currentWf?.workflow_stage === 'FIXED' || currentWf?.workflow_stage === 'CP_FINAL_ISSUED';
+              const isOnSubs = inq.status === 'ON_SUBS' || currentWf?.workflow_stage === 'ON_SUBS';
+              const isContactUnlocked = inq.status === 'CONTACT_UNLOCKED';
               const isQuoted = inq.status === 'QUOTED';
               const isPending = inq.status === 'PENDING';
               const isCounterOffer = inq.status === 'COUNTER_OFFER';
               const isAcceptedPendingOwner = inq.status === 'ACCEPTED_PENDING_OWNER';
-              const isContactUnlocked = inq.status === 'CONTACT_UNLOCKED';
               const isDeclined = inq.status === 'DECLINED';
               const isRejected = inq.status === 'REJECTED';
-              const resp = inq.ownerResponse;
+              const isUnread = unreadIds.has(inq.id);
+              const resp = inq.ownerResponse || null;
+              const offers = inq.offers || (resp?.quoteFreightUsd ? [resp] : []);
+              const mp = inq.mandateProof || inq.mandate_proof || buildSanitizedMandateProof({
+                cargoMandate: inq,
+                viewerRole: 'SHIPPER',
+                workflowStage: currentWf?.workflow_stage || inq.status,
+                routeScope: inq,
+              });
+              const chk = buildNegotiationChecklist({
+                role: 'SHIPPER',
+                inquiry: inq,
+                workflow: currentWf,
+                mandateProof: mp,
+              });
 
-              const statusBadgeLabel = isQuoted
+              const statusBadgeLabel = isFixed
+                ? 'FIXED · OPERACIÓN CERRADA'
+                : isOnSubs
+                ? 'ON SUBS'
+                : isQuoted
                 ? tPortal('Cotizadas', lang).toUpperCase()
                 : isPending
                 ? tPortal('Pendientes', lang).toUpperCase()
@@ -3450,7 +3634,11 @@ Departamento de Fletamentos
                 ? tPortal('Descartada', lang).toUpperCase()
                 : tPortal('Rechazadas', lang).toUpperCase();
 
-              const statusBadgeColor = isQuoted
+              const statusBadgeColor = isFixed
+                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                : isOnSubs
+                ? 'bg-indigo-100 text-indigo-800 border-indigo-300'
+                : isQuoted
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                 : isPending
                 ? 'bg-amber-50 text-amber-700 border-amber-200'
@@ -3525,44 +3713,132 @@ Departamento de Fletamentos
                         </div>
                       </div>
 
-                      {/* Cuerpo en 2 Columnas con Scroll Natural */}
+                      {/* Cuerpo en Detalle Compacto: Acordeón + 3 Pestañas */}
                       <div className="p-6 space-y-5">
-                        {/* Checklist de Estado del Expediente Comercial (Cargador / Fletador) */}
+                        {/* Checklist de Estado del Expediente Comercial (Cargador / Fletador) - Acordeón Colapsado por Defecto */}
                         {(() => {
-                          const currentWorkflow = inquiryWorkflowsMap[inq.id];
-                          const mp = inq.mandateProof || inq.mandate_proof || buildSanitizedMandateProof({
-                            cargoMandate: inq,
-                            viewerRole: 'SHIPPER',
-                            workflowStage: currentWorkflow?.workflow_stage || inq.status,
-                            routeScope: inq,
-                          });
+                          const stepNumber = chk?.currentStepNumber || (isFixed ? 6 : (isOnSubs ? 4 : (isQuoted ? 2 : 1)));
+                          const stepLabel = `Paso ${stepNumber}/6`;
+                          const stageLabel = chk?.currentStageLabel || (
+                            isFixed ? 'FIXED · Operación Cerrada' :
+                            isOnSubs ? 'On Subs' :
+                            isAcceptedPendingOwner ? 'Oferta Aceptada por Cargador' :
+                            isCounterOffer ? 'Contraoferta' :
+                            isContactUnlocked ? 'Contacto Abierto' :
+                            isQuoted ? 'Con Ofertas' :
+                            isPending ? 'Pendiente de Cotización' : inq.status
+                          );
 
                           return (
-                            <NegotiationStatusChecklist
-                              role="SHIPPER"
-                              inquiry={inq}
-                              workflow={currentWorkflow}
-                              mandateProof={mp}
-                              onDownloadMandate={
-                                inq.mandate_proof_data || inq.mandateProofData
-                                  ? () => {
-                                      const dataUrl = inq.mandate_proof_data || inq.mandateProofData;
-                                      const a = document.createElement('a');
-                                      a.href = dataUrl;
-                                      a.download = inq.mandate_proof_name || inq.mandateProofName || 'Mandato_Carga.pdf';
-                                      document.body.appendChild(a);
-                                      a.click();
-                                      document.body.removeChild(a);
+                            <div className="bg-slate-50 rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
+                              <div className="px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap bg-white">
+                                <div className="flex items-center gap-2.5 text-xs font-bold text-slate-800">
+                                  <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900 text-[11px] font-mono font-bold">
+                                    {stepLabel}
+                                  </span>
+                                  <span className="text-slate-900 font-extrabold">
+                                    {stageLabel}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setIsChartererChecklistExpanded(!isChartererChecklistExpanded)}
+                                  className="text-xs font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer transition px-2.5 py-1 rounded-lg hover:bg-blue-50"
+                                >
+                                  <span>{isChartererChecklistExpanded ? 'Ocultar progreso ▲' : 'Ver progreso completo ▼'}</span>
+                                </button>
+                              </div>
+                              {isChartererChecklistExpanded && (
+                                <div className="p-4 border-t border-slate-200 bg-slate-50/70">
+                                  <NegotiationStatusChecklist
+                                    role="SHIPPER"
+                                    inquiry={inq}
+                                    workflow={currentWf}
+                                    mandateProof={mp}
+                                    onDownloadMandate={
+                                      inq.mandate_proof_data || inq.mandateProofData
+                                        ? () => {
+                                            const dataUrl = inq.mandate_proof_data || inq.mandateProofData;
+                                            const a = document.createElement('a');
+                                            a.href = dataUrl;
+                                            a.download = inq.mandate_proof_name || inq.mandateProofName || 'Mandato_Carga.pdf';
+                                            document.body.appendChild(a);
+                                            a.click();
+                                            document.body.removeChild(a);
+                                          }
+                                        : null
                                     }
-                                  : null
-                              }
-                            />
+                                  />
+                                </div>
+                              )}
+                            </div>
                           );
                         })()}
 
-                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                          {/* Columna Izquierda (lg:col-span-7): 1. Datos de Carga & Prueba Documental + 3. Seguimiento */}
-                          <div className="lg:col-span-7 space-y-5">
+                        {/* 3 pestañas clicables con estilo unificado de alto contraste */}
+                        <div className="flex items-center gap-2 border-b border-slate-200 pb-3 flex-wrap">
+                          {[
+                            { id: 'cargo', label: tPortal('1. Datos & Mandato', lang), icon: '📦' },
+                            {
+                              id: 'offers',
+                              label: tPortal('2. Ofertas & Contacto', lang),
+                              icon: '🤝',
+                              badge: isContactUnlocked ? 'NDA' : (isQuoted ? '1 Oferta' : (isCounterOffer ? 'Target' : null)),
+                              count: isQuoted ? 1 : null,
+                            },
+                            {
+                              id: 'recap_cp',
+                              label: tPortal('3. Recap & Charter Party', lang),
+                              icon: '📜',
+                              badge: isFixed ? 'FIXED' : (isOnSubs ? 'ON SUBS' : (currentWf ? currentWf.workflow_stage : null)),
+                            },
+                          ].map((tab) => {
+                            const active = chartererCargoActiveTab === tab.id;
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setChartererCargoActiveTab(tab.id)}
+                                data-solid-action={active ? "true" : undefined}
+                                style={active ? { backgroundColor: '#4338ca', color: '#ffffff', borderColor: '#3730a3' } : undefined}
+                                className={`px-4 py-2 rounded-xl font-bold text-xs transition flex items-center gap-2 cursor-pointer shadow-2xs ${
+                                  active
+                                    ? 'sc-btn-solid-indigo !bg-indigo-700 !text-white'
+                                    : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+                                }`}
+                              >
+                                <span>{tab.icon}</span>
+                                <span style={active ? { color: '#ffffff' } : undefined}>{tab.label}</span>
+                                {tab.count != null && (
+                                  <span
+                                    style={active ? { color: '#ffffff' } : undefined}
+                                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold ${
+                                      active ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-800'
+                                    }`}
+                                  >
+                                    {tab.count}
+                                  </span>
+                                )}
+                                {tab.badge && (
+                                  <span
+                                    style={active ? { color: '#ffffff' } : undefined}
+                                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono font-bold ${
+                                      active ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-800'
+                                    }`}
+                                  >
+                                    {tab.badge}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* =============================================================== */}
+                        {/* PESTAÑA 1: 1. DATOS & MANDATO                                    */}
+                        {/* =============================================================== */}
+                        {chartererCargoActiveTab === 'cargo' && (
+                          <div className="space-y-5">
                             {/* BLOQUE 1: Datos de Carga & Prueba Documental */}
                             <div className="space-y-3">
                               <div className="flex items-center justify-between border-b border-slate-200 pb-2">
@@ -3616,30 +3892,33 @@ Departamento de Fletamentos
                               </div>
 
                               {/* Parámetros Operativos */}
-                              <div className="grid grid-cols-2 gap-3 text-xs">
-                                <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                                <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/80">
                                   <span className="block text-[10px] font-bold text-slate-500 uppercase">
                                     {tPortal('Mercancía & Volumen', lang)}
                                   </span>
-                                  <span className="block text-blue-600 font-mono font-bold mt-0.5 text-sm">
+                                  <span className="block text-blue-600 font-mono font-bold mt-1 text-base">
                                     {Number(inq.cargoQtyMt).toLocaleString()} MT
+                                  </span>
+                                  <span className="block text-slate-700 font-semibold mt-0.5 text-xs">
+                                    {inq.cargoProduct}
                                   </span>
                                 </div>
 
-                                <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80">
+                                <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/80">
                                   <span className="block text-[10px] font-bold text-slate-500 uppercase">
                                     {tPortal('Ruta POL ➔ POD', lang)}
                                   </span>
-                                  <span className="block text-slate-900 font-bold mt-0.5 truncate">
+                                  <span className="block text-slate-900 font-bold mt-1 text-sm truncate">
                                     {inq.polName}
                                   </span>
-                                  <span className="block text-slate-500 mt-0.5 truncate">
+                                  <span className="block text-slate-600 mt-0.5 text-xs truncate">
                                     ➔ {inq.podName}
                                   </span>
                                 </div>
                               </div>
 
-                              <div className="text-xs text-slate-500 flex items-center justify-between">
+                              <div className="bg-white p-3 rounded-xl border border-slate-200 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2">
                                 <span>
                                   {inq.isBrokerOffer ? (
                                     <span><strong>{lang === 'en' ? 'Source:' : 'Origen:'}</strong> {inq.ownerName || 'Bróker Verificado'}</span>
@@ -3653,8 +3932,8 @@ Departamento de Fletamentos
                               </div>
 
                               {/* Condiciones Operativas y de Plancha */}
-                              <div className="bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/80 text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
-                                <span className="font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 font-mono">
+                              <div className="bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200/80 text-[11px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded border border-blue-200 font-mono">
                                   {inq.freightTerms || 'FIOST'}
                                 </span>
                                 <span className="text-slate-600">
@@ -3692,752 +3971,779 @@ Departamento de Fletamentos
                                     </button>
                                   )}
 
-                                  {isContactUnlocked && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setSelectedShipperInquiryId(null);
-                                        setActiveTab('recaps');
-                                      }}
-                                      className="ml-auto px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition cursor-pointer flex items-center gap-1"
-                                    >
-                                      <span>📜</span>
-                                      <span>{tPortal('Ver en Historial de Recaps', lang)} ➔</span>
-                                    </button>
-                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedShipperInquiryId(null);
+                                      setActiveTab('recaps');
+                                    }}
+                                    className="ml-auto px-2.5 py-1 rounded-lg text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition cursor-pointer flex items-center gap-1"
+                                  >
+                                    <span>📜</span>
+                                    <span>{tPortal('Ver en Historial de Recaps', lang)} ➔</span>
+                                  </button>
                                 </div>
                               </div>
                             </div>
                           </div>
+                        )}
 
-                          {/* Columna Derecha (lg:col-span-5): 2. Respuestas / Contacto Directo */}
-                          <div className="lg:col-span-5 space-y-5">
-                            <div className="space-y-3">
-                              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                                <h4 className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
-                                  <span>🤝</span>
-                                  <span>{tPortal('2. Respuestas / Contacto Directo', lang)}</span>
-                                </h4>
-                              </div>
+                        {/* =============================================================== */}
+                        {/* PESTAÑA 2: 2. OFERTAS & CONTACTO                                 */}
+                        {/* =============================================================== */}
+                        {chartererCargoActiveTab === 'offers' && (
+                          <div className="space-y-4">
+                            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                              <h4 className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
+                                <span>🤝</span>
+                                <span>{tPortal('2. Respuestas / Contacto Directo', lang)}</span>
+                              </h4>
+                            </div>
 
-                              {/* Renderizar según estado comercial */}
-                              {isQuoted && resp ? (
-                                <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-4 text-xs space-y-3">
-                                  <div className="flex items-center justify-between">
-                                    <span className="font-bold text-emerald-950 flex items-center gap-1.5 text-[11px]">
-                                      {inq.isBrokerOffer ? (
-                                        <span>🤝 {tPortal('Oferta Ciega de Bróker Verificado', lang)}:</span>
-                                      ) : (
-                                        <span>🤝 {tPortal('Oferta Formal del Armador', lang)}:</span>
-                                      )}
-                                    </span>
-                                    <span className="font-mono font-bold text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-300 text-xs shadow-2xs">
-                                      {resp.quoteFreightUsd
-                                        ? (() => {
-                                            const val = Number(resp.quoteFreightUsd);
-                                            const formatted = Number.isFinite(val)
-                                              ? val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-                                              : resp.quoteFreightUsd;
-                                            const basis = String(resp.rateBasis || resp.rate_basis || inq.rateBasis || inq.rate_basis || '').toUpperCase();
-                                            const unit = basis.includes('LUMP') ? 'USD (Lumpsum)' : 'USD/MT';
-                                            return `$${formatted} ${unit}`;
-                                          })()
-                                        : (lang === 'en' ? 'Firm quotation registered' : 'Cotización en firme registrada')}
-                                    </span>
-                                  </div>
-                                  {resp.notes && (
-                                    <p className="text-[11px] text-emerald-800 bg-white/70 p-2 rounded-lg border border-emerald-100">
-                                      <strong>{tPortal('Condiciones:', lang)}</strong> {resp.notes}
-                                    </p>
-                                  )}
-                                  <div className="text-[10px] text-emerald-700/80 flex justify-between">
-                                    <span>{tPortal('Buque asignado:', lang)} {inq.vesselSummary?.dwtRangeLabel || 'Mini-Bulker / Handysize'}</span>
-                                    {resp.decidedAt && (
-                                      <span>{tPortal('Cotizado:', lang)} {new Date(resp.decidedAt).toLocaleDateString()}</span>
-                                    )}
-                                  </div>
-
-                                  {/* 3 Botones de Cierre Comercial en QUOTED */}
-                                  <div className="pt-2.5 border-t border-emerald-200/80 flex flex-wrap items-center gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => handleAcceptQuote(inq)}
-                                      disabled={actionInProgressId === inq.id}
-                                      data-solid-action="true"
-                                      style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                      className="sc-btn-solid-emerald flex-1 min-w-[150px] px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                                    >
-                                      <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Aceptar oferta y solicitar contacto', lang)}</span>
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      onClick={() => handleOpenCounterOffer(inq)}
-                                      disabled={actionInProgressId === inq.id}
-                                      data-solid-action="true"
-                                      style={{ color: '#ffffff', backgroundColor: '#2563eb', borderColor: '#1d4ed8' }}
-                                      className="sc-btn-solid-blue px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-blue-600 hover:!bg-blue-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                                    >
-                                      <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Enviar contraoferta', lang)}</span>
-                                    </button>
-
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeclineQuote(inq)}
-                                      disabled={actionInProgressId === inq.id}
-                                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 transition flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                                    >
-                                      <span>✕</span>
-                                      <span>{tPortal('Descartar oferta', lang)}</span>
-                                    </button>
-                                  </div>
-
-                                  {/* Mini-formulario inline de contraoferta */}
-                                  {activeCounterOfferInquiryId === inq.id && (
-                                    <div className="p-3 bg-white border border-blue-200 rounded-xl shadow-xs space-y-2">
-                                      <div className="text-[11px] font-bold text-blue-900 flex items-center gap-1.5">
-                                        <span>💬</span>
-                                        <span>{tPortal('Proponer Flete Target / Contraoferta', lang)}</span>
-                                      </div>
-                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                                        <div>
-                                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
-                                            {tPortal('Flete target (USD/MT)', lang)} *
-                                          </label>
-                                          <input
-                                            type="number"
-                                            step="0.01"
-                                            min="0.1"
-                                            value={counterOfferRate}
-                                            onChange={(e) => setCounterOfferRate(e.target.value)}
-                                            placeholder="ej. 32.50"
-                                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 font-mono font-bold"
-                                          />
-                                        </div>
-                                        <div>
-                                          <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
-                                            {tPortal('Condiciones / Laycan / Notas', lang)}
-                                          </label>
-                                          <input
-                                            type="text"
-                                            maxLength={500}
-                                            value={counterOfferNotes}
-                                            onChange={(e) => setCounterOfferNotes(e.target.value)}
-                                            placeholder="ej. Laycan 22-26 dic, 2.500 MT/d POL..."
-                                            className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500"
-                                          />
-                                        </div>
-                                      </div>
-                                      <div className="flex items-center justify-end gap-2 pt-1">
-                                        <button
-                                          type="button"
-                                          onClick={() => setActiveCounterOfferInquiryId(null)}
-                                          className="px-2.5 py-1 text-xs text-slate-600 hover:text-slate-800 rounded-lg cursor-pointer"
-                                        >
-                                          {tPortal('Cancelar', lang)}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleSendCounterOffer(inq)}
-                                          disabled={actionInProgressId === inq.id}
-                                          data-solid-action="true"
-                                          style={{ color: '#ffffff', backgroundColor: '#2563eb', borderColor: '#1d4ed8' }}
-                                          className="sc-btn-solid-blue px-3 py-1 !bg-blue-600 hover:!bg-blue-700 !text-white text-xs font-bold rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                                        >
-                                          <span className="!text-white" style={{ color: '#ffffff' }}>
-                                            {actionInProgressId === inq.id ? tPortal('Enviando...', lang) : tPortal('Enviar Contraoferta', lang)}
-                                          </span>
-                                        </button>
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                              ) : isAcceptedPendingOwner ? (
-                                <div className="bg-amber-50/90 border border-amber-300 rounded-xl p-3.5 text-xs text-amber-900">
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-base">⏳</span>
-                                    <div>
-                                      <span className="font-bold block text-[11px]">
-                                        {inq.isBrokerOffer
-                                          ? tPortal('Oferta aceptada · Pendiente de confirmación del bróker para desbloquear contacto directo', lang)
-                                          : tPortal('Oferta aceptada · Pendiente de confirmación del armador para desbloquear contacto directo', lang)}
-                                      </span>
-                                      <span className="text-[10px] text-amber-700 block mt-0.5">
-                                        {inq.isBrokerOffer
-                                          ? (lang === 'en' ? 'Subject to Recap / Stem · Direct contact details will appear here as soon as the broker confirms and identifies.' : 'Operación sujeta a Recap / Stem · Los datos de contacto directo aparecerán aquí tan pronto el bróker confirme e identifique.')
-                                          : (lang === 'en' ? 'Subject to Recap / Stem · Direct contact details will appear here as soon as the shipowner approves.' : 'Operación sujeta a Recap / Stem · Los datos de contacto directo aparecerán aquí tan pronto el armador confirme.')}
-                                      </span>
-                                    </div>
-                                  </div>
-                                </div>
-                              ) : isCounterOffer ? (
-                                <div className="bg-blue-50/90 border border-blue-200 rounded-xl p-3.5 text-xs text-blue-900">
-                                  <div className="flex items-center justify-between mb-1">
-                                    <span className="font-bold text-[11px] flex items-center gap-1.5">
-                                      <span>💬</span>
-                                      <span>{tPortal('Contraoferta enviada · Esperando respuesta del armador', lang)}</span>
-                                    </span>
-                                    {inq.counterOfferRate && (
-                                      <span className="font-mono font-bold text-blue-700 bg-white px-2 py-0.5 rounded border border-blue-300 shadow-2xs">
-                                        Target: ${Number(inq.counterOfferRate).toLocaleString()} USD/MT
-                                      </span>
-                                    )}
-                                  </div>
-                                  {inq.counterOfferNotes && (
-                                    <p className="text-[10px] text-blue-800 bg-white/70 p-1.5 rounded-lg border border-blue-100 mt-1">
-                                      <strong>{tPortal('Notas:', lang)}</strong> {inq.counterOfferNotes}
-                                    </p>
-                                  )}
-                                </div>
-                              ) : isContactUnlocked ? (
-                                <div className="bg-emerald-50 border-2 border-emerald-400 rounded-xl p-4 text-xs text-emerald-950 shadow-xs space-y-3">
-                                  <div className="flex items-center justify-between pb-2 border-b border-emerald-200">
-                                    <span className="font-extrabold text-[12px] flex items-center gap-1.5 text-emerald-900">
-                                      <span>🔓</span>
-                                      <span>
-                                        {inq.isBrokerOffer
-                                          ? tPortal('Contacto Directo del Bróker', lang)
-                                          : tPortal('Contacto Directo del Armador', lang)}
-                                      </span>
-                                    </span>
-                                    <span
-                                      data-solid-action="true"
-                                      style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                      className="sc-btn-solid-emerald px-2 py-0.5 rounded-full text-[10px] font-bold !bg-emerald-600 !text-white uppercase tracking-wider"
-                                    >
-                                      <span className="!text-white" style={{ color: '#ffffff' }}>
-                                        {inq.isBrokerOffer
-                                          ? tPortal('CONFIRMADO POR BRÓKER', lang)
-                                          : tPortal('Confirmado por Armador', lang)}
-                                      </span>
-                                    </span>
-                                  </div>
-
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                                    <div>
-                                      <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">
-                                        {inq.isBrokerOffer
-                                          ? tPortal('BRÓKER / MESA VERIFICADA', lang)
-                                          : tPortal('Naviera / Armador', lang)}:
-                                      </span>
-                                      <strong className="text-slate-900">{inq.ownerContactSnapshot?.companyName || inq.ownerName}</strong>
-                                    </div>
-                                    <div>
-                                      <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">{tPortal('Contacto Operativo', lang)}:</span>
-                                      <strong className="text-slate-900">
-                                        {inq.isBrokerOffer
-                                          ? (inq.ownerContactSnapshot?.contactName || tPortal('Mesa de Operaciones Verificada', lang))
-                                          : (inq.ownerContactSnapshot?.contactName || tPortal('Pendiente de asignar', lang))}
-                                      </strong>
-                                    </div>
-                                    <div>
-                                      <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">{tPortal('Email Directo', lang)}:</span>
-                                      {inq.ownerContactSnapshot?.email ? (
-                                        <a href={`mailto:${inq.ownerContactSnapshot.email}`} className="text-blue-600 underline font-mono font-bold">
-                                          {inq.ownerContactSnapshot.email}
-                                        </a>
-                                      ) : (
-                                        <span className="text-slate-500 font-mono">
-                                          {inq.isBrokerOffer ? tPortal('Pendiente de confirmar por email', lang) : tPortal('Pendiente de asignar', lang)}
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div>
-                                      <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">{tPortal('Teléfono', lang)}:</span>
-                                      {inq.ownerContactSnapshot?.phone ? (
-                                        <a href={`tel:${inq.ownerContactSnapshot.phone}`} className="text-slate-800 font-mono font-bold">
-                                          {inq.ownerContactSnapshot.phone}
-                                        </a>
-                                      ) : (
-                                        <span className="text-slate-500 font-mono">
-                                          {inq.isBrokerOffer ? tPortal('Pendiente de confirmar por email', lang) : tPortal('Pendiente de asignar', lang)}
-                                        </span>
-                                      )}
-                                    </div>
-                                    <div className="col-span-1 sm:col-span-2">
-                                      <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">{tPortal('Buque / Referencia', lang)}:</span>
-                                      <span className="font-mono text-slate-800 font-bold">
-                                        {inq.isBrokerOffer
-                                          ? (inq.ownerContactSnapshot?.vesselName || inq.vesselSummary?.vesselName || 'M/V TBN (Pendiente de nominación final por el bróker)')
-                                          : (inq.ownerContactSnapshot?.vesselName || inq.vesselSummary?.vesselName || inq.vesselSummary?.dwtRangeLabel || 'Buque Comercial')}
-                                      </span>
-                                    </div>
-                                  </div>
-
-                                  <div className="flex flex-col gap-2 pt-2 border-t border-emerald-200 w-full">
+                            {/* Renderizar según estado comercial */}
+                            {isQuoted && resp ? (
+                              <div className="bg-emerald-50/90 border border-emerald-200 rounded-xl p-4 text-xs space-y-3">
+                                <div className="flex items-center justify-between">
+                                  <span className="font-bold text-emerald-950 flex items-center gap-1.5 text-[11px]">
                                     {inq.isBrokerOffer ? (
-                                      <>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleOpenChartererDetailsModal(inq)}
-                                          data-solid-action="true"
-                                          style={{ width: '100%', color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857', whiteSpace: 'nowrap' }}
-                                          className="sc-btn-solid-emerald w-full px-4 py-2.5 rounded-xl text-xs font-black !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-xs transition flex items-center justify-center gap-2 cursor-pointer text-center"
-                                          title="Contactar Bróker / Enviar Detalles de Carga"
-                                        >
-                                          <i className="fa-solid fa-file-signature text-xs"></i>
-                                          <span className="!text-white" style={{ color: '#ffffff' }}>
-                                            {tPortal('Contactar Bróker / Enviar Detalles de Carga', lang)}
-                                          </span>
-                                        </button>
-
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full">
-                                          <a
-                                            href={`mailto:${inq.ownerContactSnapshot?.email || ''}?subject=${encodeURIComponent(`[SeaCharter Core PRO] Detalles de Carga y C/P - ${inq.polName} / ${inq.podName} - ${inq.cargoQtyMt} MT`)}&body=${encodeURIComponent(buildBrokerCargoDetailsEmailText(inq))}`}
-                                            className="w-full px-3 py-2 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shadow-2xs text-center"
-                                            title={tPortal('Enviar también copia por Email', lang)}
-                                          >
-                                            <i className="fa-regular fa-envelope text-slate-500"></i>
-                                            <span>{tPortal('Enviar también copia por Email', lang)}</span>
-                                          </a>
-
-                                          <button
-                                            type="button"
-                                            onClick={() => handleCopyRecap(inq)}
-                                            className="w-full px-3 py-2 rounded-xl text-xs font-bold bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap text-center"
-                                          >
-                                            {copiedRecapId === inq.id && <span>✓</span>}
-                                            <span>
-                                              {copiedRecapId === inq.id
-                                                ? tPortal('✓ Copiado', lang)
-                                                : tPortal('Copiar Detalles de Carga', lang)}
-                                            </span>
-                                          </button>
-                                        </div>
-                                      </>
+                                      <span>🤝 {tPortal('Oferta Ciega de Bróker Verificado', lang)}:</span>
                                     ) : (
-                                      <div className="flex flex-wrap items-center gap-2">
+                                      <span>🤝 {tPortal('Oferta Formal del Armador', lang)}:</span>
+                                    )}
+                                  </span>
+                                  <span className="font-mono font-bold text-emerald-800 bg-white px-2.5 py-1 rounded-lg border border-emerald-300 text-xs shadow-2xs">
+                                    {resp.quoteFreightUsd
+                                      ? (() => {
+                                          const val = Number(resp.quoteFreightUsd);
+                                          const formatted = Number.isFinite(val)
+                                            ? val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                                            : resp.quoteFreightUsd;
+                                          const basis = String(resp.rateBasis || resp.rate_basis || inq.rateBasis || inq.rate_basis || '').toUpperCase();
+                                          const unit = basis.includes('LUMP') ? 'USD (Lumpsum)' : 'USD/MT';
+                                          return `$${formatted} ${unit}`;
+                                        })()
+                                      : (lang === 'en' ? 'Firm quotation registered' : 'Cotización en firme registrada')}
+                                  </span>
+                                </div>
+                                {resp.notes && (
+                                  <p className="text-[11px] text-emerald-800 bg-white/70 p-2.5 rounded-lg border border-emerald-100">
+                                    <strong>{tPortal('Condiciones:', lang)}</strong> {resp.notes}
+                                  </p>
+                                )}
+                                <div className="text-[10px] text-emerald-700/80 flex justify-between">
+                                  <span>{tPortal('Buque asignado:', lang)} {inq.vesselSummary?.dwtRangeLabel || 'Mini-Bulker / Handysize'}</span>
+                                  {resp.decidedAt && (
+                                    <span>{tPortal('Cotizado:', lang)} {new Date(resp.decidedAt).toLocaleDateString()}</span>
+                                  )}
+                                </div>
+
+                                {/* 3 Botones de Cierre Comercial en QUOTED */}
+                                <div className="pt-2.5 border-t border-emerald-200/80 flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAcceptQuote(inq)}
+                                    disabled={actionInProgressId === inq.id}
+                                    data-solid-action="true"
+                                    style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                    className="sc-btn-solid-emerald flex-1 min-w-[150px] px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                  >
+                                    <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Aceptar oferta y solicitar contacto', lang)}</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenCounterOffer(inq)}
+                                    disabled={actionInProgressId === inq.id}
+                                    data-solid-action="true"
+                                    style={{ color: '#ffffff', backgroundColor: '#2563eb', borderColor: '#1d4ed8' }}
+                                    className="sc-btn-solid-blue px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-blue-600 hover:!bg-blue-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                  >
+                                    <span className="!text-white" style={{ color: '#ffffff' }}>{tPortal('Enviar contraoferta', lang)}</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeclineQuote(inq)}
+                                    disabled={actionInProgressId === inq.id}
+                                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 transition flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                  >
+                                    <span>✕</span>
+                                    <span>{tPortal('Descartar oferta', lang)}</span>
+                                  </button>
+                                </div>
+
+                                {/* Mini-formulario inline de contraoferta */}
+                                {activeCounterOfferInquiryId === inq.id && (
+                                  <div className="p-3 bg-white border border-blue-200 rounded-xl shadow-xs space-y-2">
+                                    <div className="text-[11px] font-bold text-blue-900 flex items-center gap-1.5">
+                                      <span>💬</span>
+                                      <span>{tPortal('Proponer Flete Target / Contraoferta', lang)}</span>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                                      <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                                          {tPortal('Flete target (USD/MT)', lang)} *
+                                        </label>
+                                        <input
+                                          type="number"
+                                          step="0.01"
+                                          min="0.1"
+                                          value={counterOfferRate}
+                                          onChange={(e) => setCounterOfferRate(e.target.value)}
+                                          placeholder="ej. 32.50"
+                                          className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 font-mono font-bold"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">
+                                          {tPortal('Condiciones / Laycan / Notas', lang)}
+                                        </label>
+                                        <input
+                                          type="text"
+                                          maxLength={500}
+                                          value={counterOfferNotes}
+                                          onChange={(e) => setCounterOfferNotes(e.target.value)}
+                                          placeholder="ej. Laycan 22-26 dic, 2.500 MT/d POL..."
+                                          className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                        />
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center justify-end gap-2 pt-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => setActiveCounterOfferInquiryId(null)}
+                                        className="px-2.5 py-1 text-xs text-slate-600 hover:text-slate-800 rounded-lg cursor-pointer"
+                                      >
+                                        {tPortal('Cancelar', lang)}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSendCounterOffer(inq)}
+                                        disabled={actionInProgressId === inq.id}
+                                        data-solid-action="true"
+                                        style={{ color: '#ffffff', backgroundColor: '#2563eb', borderColor: '#1d4ed8' }}
+                                        className="sc-btn-solid-blue px-3 py-1 !bg-blue-600 hover:!bg-blue-700 !text-white text-xs font-bold rounded-lg shadow-2xs transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                      >
+                                        <span className="!text-white" style={{ color: '#ffffff' }}>
+                                          {actionInProgressId === inq.id ? tPortal('Enviando...', lang) : tPortal('Enviar Contraoferta', lang)}
+                                        </span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            ) : isAcceptedPendingOwner ? (
+                              <div className="bg-amber-50/90 border border-amber-300 rounded-xl p-3.5 text-xs text-amber-900">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-base">⏳</span>
+                                  <div>
+                                    <span className="font-bold block text-[11px]">
+                                      {inq.isBrokerOffer
+                                        ? tPortal('Oferta aceptada · Pendiente de confirmación del bróker para desbloquear contacto directo', lang)
+                                        : tPortal('Oferta aceptada · Pendiente de confirmación del armador para desbloquear contacto directo', lang)}
+                                    </span>
+                                    <span className="text-[10px] text-amber-700 block mt-0.5">
+                                      {inq.isBrokerOffer
+                                        ? (lang === 'en' ? 'Subject to Recap / Stem · Direct contact details will appear here as soon as the broker confirms and identifies.' : 'Operación sujeta a Recap / Stem · Los datos de contacto directo aparecerán aquí tan pronto el bróker confirme e identifique.')
+                                        : (lang === 'en' ? 'Subject to Recap / Stem · Direct contact details will appear here as soon as the shipowner approves.' : 'Operación sujeta a Recap / Stem · Los datos de contacto directo aparecerán aquí tan pronto el armador confirme.')}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                            ) : isCounterOffer ? (
+                              <div className="bg-blue-50/90 border border-blue-200 rounded-xl p-3.5 text-xs text-blue-900">
+                                <div className="flex items-center justify-between mb-1">
+                                  <span className="font-bold text-[11px] flex items-center gap-1.5">
+                                    <span>💬</span>
+                                    <span>{tPortal('Contraoferta enviada · Esperando respuesta del armador', lang)}</span>
+                                  </span>
+                                  {inq.counterOfferRate && (
+                                    <span className="font-mono font-bold text-blue-700 bg-white px-2 py-0.5 rounded border border-blue-300 shadow-2xs">
+                                      Target: ${Number(inq.counterOfferRate).toLocaleString()} USD/MT
+                                    </span>
+                                  )}
+                                </div>
+                                {inq.counterOfferNotes && (
+                                  <p className="text-[10px] text-blue-800 bg-white/70 p-1.5 rounded-lg border border-blue-100 mt-1">
+                                    <strong>{tPortal('Notas:', lang)}</strong> {inq.counterOfferNotes}
+                                  </p>
+                                )}
+                              </div>
+                            ) : isContactUnlocked ? (
+                              <div className="bg-emerald-50 border-2 border-emerald-400 rounded-xl p-4 text-xs text-emerald-950 shadow-xs space-y-3">
+                                <div className="flex items-center justify-between pb-2 border-b border-emerald-200">
+                                  <span className="font-extrabold text-[12px] flex items-center gap-1.5 text-emerald-900">
+                                    <span>🔓</span>
+                                    <span>
+                                      {inq.isBrokerOffer
+                                        ? tPortal('Contacto Directo del Bróker', lang)
+                                        : tPortal('Contacto Directo del Armador', lang)}
+                                    </span>
+                                  </span>
+                                  <span
+                                    data-solid-action="true"
+                                    style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                    className="sc-btn-solid-emerald px-2 py-0.5 rounded-full text-[10px] font-bold !bg-emerald-600 !text-white uppercase tracking-wider"
+                                  >
+                                    <span className="!text-white" style={{ color: '#ffffff' }}>
+                                      {inq.isBrokerOffer
+                                        ? tPortal('CONFIRMADO POR BRÓKER', lang)
+                                        : tPortal('Confirmado por Armador', lang)}
+                                    </span>
+                                  </span>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                                  <div>
+                                    <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">
+                                      {inq.isBrokerOffer
+                                        ? tPortal('BRÓKER / MESA VERIFICADA', lang)
+                                        : tPortal('Naviera / Armador', lang)}:
+                                    </span>
+                                    <strong className="text-slate-900">{inq.ownerContactSnapshot?.companyName || inq.ownerName}</strong>
+                                  </div>
+                                  <div>
+                                    <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">{tPortal('Contacto Operativo', lang)}:</span>
+                                    <strong className="text-slate-900">
+                                      {inq.isBrokerOffer
+                                        ? (inq.ownerContactSnapshot?.contactName || tPortal('Mesa de Operaciones Verificada', lang))
+                                        : (inq.ownerContactSnapshot?.contactName || tPortal('Pendiente de asignar', lang))}
+                                    </strong>
+                                  </div>
+                                  <div>
+                                    <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">{tPortal('Email Directo', lang)}:</span>
+                                    {inq.ownerContactSnapshot?.email ? (
+                                      <a href={`mailto:${inq.ownerContactSnapshot.email}`} className="text-blue-600 underline font-mono font-bold">
+                                        {inq.ownerContactSnapshot.email}
+                                      </a>
+                                    ) : (
+                                      <span className="text-slate-500 font-mono">
+                                        {inq.isBrokerOffer ? tPortal('Pendiente de confirmar por email', lang) : tPortal('Pendiente de asignar', lang)}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div>
+                                    <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">{tPortal('Teléfono', lang)}:</span>
+                                    {inq.ownerContactSnapshot?.phone ? (
+                                      <a href={`tel:${inq.ownerContactSnapshot.phone}`} className="text-slate-800 font-mono font-bold">
+                                        {inq.ownerContactSnapshot.phone}
+                                      </a>
+                                    ) : (
+                                      <span className="text-slate-500 font-mono">
+                                        {inq.isBrokerOffer ? tPortal('Pendiente de confirmar por email', lang) : tPortal('Pendiente de asignar', lang)}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="col-span-1 sm:col-span-2">
+                                    <span className="block text-[10px] font-bold text-emerald-800/80 uppercase">{tPortal('Buque / Referencia', lang)}:</span>
+                                    <span className="font-mono text-slate-800 font-bold">
+                                      {inq.isBrokerOffer
+                                        ? (inq.ownerContactSnapshot?.vesselName || inq.vesselSummary?.vesselName || 'M/V TBN (Pendiente de nominación final por el bróker)')
+                                        : (inq.ownerContactSnapshot?.vesselName || inq.vesselSummary?.vesselName || inq.vesselSummary?.dwtRangeLabel || 'Buque Comercial')}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-col gap-2 pt-2 border-t border-emerald-200 w-full">
+                                  {inq.isBrokerOffer ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenChartererDetailsModal(inq)}
+                                        data-solid-action="true"
+                                        style={{ width: '100%', color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857', whiteSpace: 'nowrap' }}
+                                        className="sc-btn-solid-emerald w-full px-4 py-2.5 rounded-xl text-xs font-black !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-xs transition flex items-center justify-center gap-2 cursor-pointer text-center"
+                                        title="Contactar Bróker / Enviar Detalles de Carga"
+                                      >
+                                        <i className="fa-solid fa-file-signature text-xs"></i>
+                                        <span className="!text-white" style={{ color: '#ffffff' }}>
+                                          {tPortal('Contactar Bróker / Enviar Detalles de Carga', lang)}
+                                        </span>
+                                      </button>
+
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full">
                                         <a
-                                          href={`mailto:${inq.ownerContactSnapshot?.email || ''}?subject=${encodeURIComponent(`[SeaCharter Core PRO] Fixture Recap - ${inq.polName} / ${inq.podName} - ${inq.cargoQtyMt} MT`)}&body=${encodeURIComponent(buildFixtureRecapText(inq))}`}
-                                          data-solid-action="true"
-                                          style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                          className="sc-btn-solid-emerald flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer text-center whitespace-nowrap"
+                                          href={`mailto:${inq.ownerContactSnapshot?.email || ''}?subject=${encodeURIComponent(`[SeaCharter Core PRO] Detalles de Carga y C/P - ${inq.polName} / ${inq.podName} - ${inq.cargoQtyMt} MT`)}&body=${encodeURIComponent(buildBrokerCargoDetailsEmailText(inq))}`}
+                                          className="w-full px-3 py-2 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shadow-2xs text-center"
+                                          title={tPortal('Enviar también copia por Email', lang)}
                                         >
-                                          <span className="!text-white" style={{ color: '#ffffff' }}>
-                                            {tPortal('Preparar Email / Fixture Recap', lang)}
-                                          </span>
+                                          <i className="fa-regular fa-envelope text-slate-500"></i>
+                                          <span>{tPortal('Enviar también copia por Email', lang)}</span>
                                         </a>
 
                                         <button
                                           type="button"
                                           onClick={() => handleCopyRecap(inq)}
-                                          className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap"
+                                          className="w-full px-3 py-2 rounded-xl text-xs font-bold bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap text-center"
                                         >
                                           {copiedRecapId === inq.id && <span>✓</span>}
                                           <span>
                                             {copiedRecapId === inq.id
                                               ? tPortal('✓ Copiado', lang)
-                                              : (inq.isBrokerOffer ? tPortal('Copiar Detalles de Carga', lang) : tPortal('Copiar resumen', lang))}
+                                              : tPortal('Copiar Detalles de Carga', lang)}
                                           </span>
                                         </button>
                                       </div>
-                                    )}
-                                  </div>
-                                </div>
-                              ) : isDeclined ? (
-                                <div className="bg-slate-100 border border-slate-300 rounded-xl p-3.5 text-xs text-slate-700">
-                                  <span className="font-bold block text-[11px]">
-                                    {tPortal('✕ Oferta descartada por el cargador', lang)}
-                                  </span>
-                                  <span className="text-[10px] text-slate-500 mt-0.5 block">
-                                    {lang === 'en' ? 'You declined this offer. You can post a new requirement anytime.' : 'Descartaste esta oferta. Puedes publicar un nuevo requerimiento en cualquier momento.'}
-                                  </span>
-                                </div>
-                              ) : isPending ? (() => {
-                                const targetCh = inq.targetChannel || inq.target_channel || inq.vettingSnapshot?.targetChannel || inq.vetting_snapshot_json?.targetChannel || 'BOTH';
-                                const pendingTitle = targetCh === 'BROKERS_ONLY'
-                                  ? tPortal('Activa en la mesa de brókers verificados', lang)
-                                  : targetCh === 'BOTH'
-                                  ? tPortal('Activa en bolsa de armadores y mesa de brókers', lang)
-                                  : tPortal('Activa en la bolsa de armadores', lang);
-                                const pendingSubtext = targetCh === 'BROKERS_ONLY'
-                                  ? tPortal('Tu requerimiento está disponible para brókers marítimos verificados. Recibirás su oferta aquí en cuanto sea emitida.', lang)
-                                  : targetCh === 'BOTH'
-                                  ? tPortal('Tu requerimiento está disponible para armadores y brókers verificados. Recibirás su oferta aquí en cuanto sea emitida.', lang)
-                                  : tPortal('Tu requerimiento está disponible para los armadores asociados. Recibirás su oferta aquí en cuanto sea emitida.', lang);
+                                    </>
+                                  ) : (
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <a
+                                        href={`mailto:${inq.ownerContactSnapshot?.email || ''}?subject=${encodeURIComponent(`[SeaCharter Core PRO] Fixture Recap - ${inq.polName} / ${inq.podName} - ${inq.cargoQtyMt} MT`)}&body=${encodeURIComponent(buildFixtureRecapText(inq))}`}
+                                        data-solid-action="true"
+                                        style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                        className="sc-btn-solid-emerald flex-1 min-w-[160px] px-3 py-1.5 rounded-lg text-[11px] font-bold !bg-emerald-600 hover:!bg-emerald-700 !text-white shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer text-center whitespace-nowrap"
+                                      >
+                                        <span className="!text-white" style={{ color: '#ffffff' }}>
+                                          {tPortal('Preparar Email / Fixture Recap', lang)}
+                                        </span>
+                                      </a>
 
-                                return (
-                                  <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-800 flex items-center gap-2">
-                                    <span className="text-base">⏳</span>
-                                    <div>
-                                      <span className="font-bold block text-[11px]">
-                                        {pendingTitle}
-                                      </span>
-                                      <span className="text-[10px] text-amber-700">
-                                        {pendingSubtext}
-                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCopyRecap(inq)}
+                                        className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs whitespace-nowrap"
+                                      >
+                                        {copiedRecapId === inq.id && <span>✓</span>}
+                                        <span>
+                                          {copiedRecapId === inq.id
+                                            ? tPortal('✓ Copiado', lang)
+                                            : (inq.isBrokerOffer ? tPortal('Copiar Detalles de Carga', lang) : tPortal('Copiar resumen', lang))}
+                                        </span>
+                                      </button>
                                     </div>
-                                  </div>
-                                );
-                              })() : (
-                                <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-3.5 text-xs text-rose-800">
-                                  <span className="font-bold block text-[11px]">
-                                    {tPortal('✕ Solicitud declinada por el armador', lang)}
-                                  </span>
-                                  {resp?.notes && (
-                                    <p className="text-[10px] text-rose-700 mt-0.5">
-                                      {tPortal('Motivo:', lang)} {resp.notes}
-                                    </p>
                                   )}
                                 </div>
-                              )}
+                              </div>
+                            ) : isDeclined ? (
+                              <div className="bg-slate-100 border border-slate-300 rounded-xl p-3.5 text-xs text-slate-700">
+                                <span className="font-bold block text-[11px]">
+                                  {tPortal('✕ Oferta descartada por el cargador', lang)}
+                                </span>
+                                <span className="text-[10px] text-slate-500 mt-0.5 block">
+                                  {lang === 'en' ? 'You declined this offer. You can post a new requirement anytime.' : 'Descartaste esta oferta. Puedes publicar un nuevo requerimiento en cualquier momento.'}
+                                </span>
+                              </div>
+                            ) : isPending ? (() => {
+                              const targetCh = inq.targetChannel || inq.target_channel || inq.vettingSnapshot?.targetChannel || inq.vetting_snapshot_json?.targetChannel || 'BOTH';
+                              const pendingTitle = targetCh === 'BROKERS_ONLY'
+                                ? tPortal('Activa en la mesa de brókers verificados', lang)
+                                : targetCh === 'BOTH'
+                                ? tPortal('Activa en bolsa de armadores y mesa de brókers', lang)
+                                : tPortal('Activa en la bolsa de armadores', lang);
+                              const pendingSubtext = targetCh === 'BROKERS_ONLY'
+                                ? tPortal('Tu requerimiento está disponible para brókers marítimos verificados. Recibirás su oferta aquí en cuanto sea emitida.', lang)
+                                : targetCh === 'BOTH'
+                                ? tPortal('Tu requerimiento está disponible para armadores y brókers verificados. Recibirás su oferta aquí en cuanto sea emitida.', lang)
+                                : tPortal('Tu requerimiento está disponible para los armadores asociados. Recibirás su oferta aquí en cuanto sea emitida.', lang);
 
-                              {/* PANEL DE SEGUIMIENTO DEL CIRCUITO CERRADO (RECAP WORKFLOW) - DESBLOQUEADO GLOBALMENTE */}
-                              {(() => {
-                                const currentWorkflow = inquiryWorkflowsMap[inq.id];
-                                const activeStages = [
-                                  'SENT_TO_CHARTERER',
-                                  'RECAP_SENT_TO_CHARTERER',
-                                  'FINAL_RECAP_SENT_TO_CHARTERER',
-                                  'CHARTERER_DETAILS_REQUIRED',
-                                  'CHARTERER_DETAILS_SUBMITTED',
-                                  'SENT_TO_OWNER_FOR_RECAP',
-                                  'OWNER_RECAP_PROPOSED',
-                                  'RECAP_ACCEPTED_BY_CHARTERER',
-                                  'CP_DRAFT_READY',
-                                  'CP_DRAFT_GENERATED',
-                                  'CP_SENT_FOR_VERIFICATION',
-                                  'CP_FINAL_ISSUED'
-                                ];
-                                const hasActiveWorkflow = Boolean(
-                                  currentWorkflow &&
-                                    (activeStages.includes(currentWorkflow?.workflow_stage) || currentWorkflow?.workflow_stage)
-                                );
-                                if (!hasActiveWorkflow && !inq.isBrokerOffer) return null;
+                              return (
+                                <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 text-xs text-amber-800 flex items-center gap-2">
+                                  <span className="text-base">⏳</span>
+                                  <div>
+                                    <span className="font-bold block text-[11px]">
+                                      {pendingTitle}
+                                    </span>
+                                    <span className="text-[10px] text-amber-700">
+                                      {pendingSubtext}
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            })() : (
+                              <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-3.5 text-xs text-rose-800">
+                                <span className="font-bold block text-[11px]">
+                                  {tPortal('✕ Solicitud declinada por el armador', lang)}
+                                </span>
+                                {resp?.notes && (
+                                  <p className="text-[10px] text-rose-700 mt-0.5">
+                                    {tPortal('Motivo:', lang)} {resp.notes}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
 
-                                const stage = currentWorkflow?.workflow_stage || 'PENDING';
-                                const isFinalRecapSent =
-                                  stage === 'FINAL_RECAP_SENT_TO_CHARTERER' ||
-                                  stage === 'RECAP_SENT_TO_CHARTERER' ||
-                                  stage === 'SENT_TO_CHARTERER';
-                                const isCpSentVerification =
-                                  stage === 'CP_SENT_FOR_VERIFICATION' ||
-                                  stage === 'CP_DRAFT_GENERATED' ||
-                                  stage === 'CP_DRAFT_READY';
-                                const isCpFinalIssued = stage === 'CP_FINAL_ISSUED';
-                                const isChartererVerified = Boolean(currentWorkflow?.charterer_cp_verified_at);
-                                const isDetailsRequired = !currentWorkflow || stage === 'CHARTERER_DETAILS_REQUIRED';
+                        {/* =============================================================== */}
+                        {/* PESTAÑA 3: 3. RECAP & CHARTER PARTY                             */}
+                        {/* =============================================================== */}
+                        {chartererCargoActiveTab === 'recap_cp' && (
+                          <div className="space-y-4">
+                            {(() => {
+                              const activeStages = [
+                                'SENT_TO_CHARTERER',
+                                'RECAP_SENT_TO_CHARTERER',
+                                'FINAL_RECAP_SENT_TO_CHARTERER',
+                                'CHARTERER_DETAILS_REQUIRED',
+                                'CHARTERER_DETAILS_SUBMITTED',
+                                'SENT_TO_OWNER_FOR_RECAP',
+                                'OWNER_RECAP_PROPOSED',
+                                'RECAP_ACCEPTED_BY_CHARTERER',
+                                'CP_DRAFT_READY',
+                                'CP_DRAFT_GENERATED',
+                                'CP_SENT_FOR_VERIFICATION',
+                                'CP_FINAL_ISSUED'
+                              ];
+                              const hasActiveWorkflow = Boolean(
+                                currentWf &&
+                                  (activeStages.includes(currentWf?.workflow_stage) || currentWf?.workflow_stage)
+                              );
 
+                              if (!hasActiveWorkflow && !inq.isBrokerOffer) {
                                 return (
-                                  <div className="p-4 bg-gradient-to-br from-indigo-50/60 to-white rounded-2xl border border-indigo-200 shadow-xs space-y-3 mt-3">
-                                    <div className="flex items-center justify-between border-b border-indigo-100 pb-2 flex-wrap gap-2">
-                                      <div className="flex items-center gap-2">
-                                        <div className="w-6 h-6 rounded-md bg-indigo-700 text-white flex items-center justify-center text-xs font-bold shrink-0">
-                                          <i className="fa-solid fa-file-contract"></i>
-                                        </div>
-                                        <div>
-                                          <h5 className="font-black text-xs text-slate-900 uppercase tracking-wider">
-                                            Circuito Cerrado: Fixture Recap & Charter Party
-                                          </h5>
-                                          <p className="text-[10px] text-slate-500 font-medium">
-                                            Seguimiento contractual formal verificado en SeaCharter
-                                          </p>
-                                        </div>
-                                      </div>
-                                      <div className="flex items-center gap-1.5">
-                                        <button
-                                          type="button"
-                                          onClick={() => fetchWorkflowForInquiry(inq.id)}
-                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition shadow-2xs cursor-pointer"
-                                          title="Actualizar estado del expediente en tiempo real"
-                                        >
-                                          <i className="fa-solid fa-arrows-rotate text-[9px] text-indigo-600"></i>
-                                          <span>↻ Actualizar</span>
-                                        </button>
-                                        {currentWorkflow && (
-                                          <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold bg-indigo-100 text-indigo-900 border border-indigo-300">
-                                            {stage} · v{currentWorkflow.version || 1}
-                                          </span>
-                                        )}
-                                      </div>
+                                  <div className="p-6 bg-slate-50 border border-slate-200 rounded-2xl text-center space-y-3">
+                                    <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center text-xl mx-auto shadow-2xs">
+                                      <i className="fa-solid fa-file-contract"></i>
                                     </div>
-
-                                    {isDetailsRequired ? (
-                                      <div className="p-3 bg-white rounded-xl border border-slate-200 text-xs text-slate-600 flex items-center justify-between gap-3">
-                                        <span>Inicia el circuito formal transmitiendo tus datos operativos y de empresa al bróker.</span>
-                                        <button
-                                          type="button"
-                                          onClick={() => handleOpenChartererDetailsModal(inq)}
-                                          data-solid-action="true"
-                                          style={{ color: '#ffffff', backgroundColor: '#4f46e5', borderColor: '#4338ca' }}
-                                          className="sc-btn-solid-indigo px-3 py-1.5 rounded-lg text-white font-bold text-xs transition cursor-pointer shrink-0"
-                                        >
-                                          Enviar Detalles C/P (Sistema)
-                                        </button>
-                                      </div>
-                                    ) : (
-                                      <div className="space-y-3 text-xs">
-                                        {/* FASE INTERMEDIA: CHARTERER_DETAILS_SUBMITTED */}
-                                        {stage === 'CHARTERER_DETAILS_SUBMITTED' && (
-                                          <div className="p-3.5 bg-blue-50/80 rounded-xl border border-blue-200 text-xs text-blue-900 space-y-1.5">
-                                            <div className="flex items-center justify-between">
-                                              <span className="font-bold flex items-center gap-1.5">
-                                                <i className="fa-solid fa-clock text-blue-600"></i>
-                                                <span>Detalles Operativos Transmitidos al Bróker</span>
-                                              </span>
-                                              <span className="text-[10px] font-mono bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-bold">Paso 1</span>
-                                            </div>
-                                            <p className="text-[11px] text-blue-800 leading-relaxed">
-                                              Tus datos de empresa, calado, restricciones y cláusulas solicitadas han sido registrados con éxito. La Mesa de Brókers está preparando el borrador de Recap preliminar para negociar con el Armador.
-                                            </p>
-                                          </div>
-                                        )}
-
-                                        {/* FASE INTERMEDIA: SENT_TO_OWNER_FOR_RECAP */}
-                                        {stage === 'SENT_TO_OWNER_FOR_RECAP' && (
-                                          <div className="p-3.5 bg-amber-50/80 rounded-xl border border-amber-200 text-xs text-amber-900 space-y-1.5">
-                                            <div className="flex items-center justify-between">
-                                              <span className="font-bold flex items-center gap-1.5">
-                                                <i className="fa-solid fa-ship text-amber-600"></i>
-                                                <span>En Negociación con el Armador</span>
-                                              </span>
-                                              <span className="text-[10px] font-mono bg-amber-100 text-amber-800 px-2 py-0.5 rounded font-bold">Paso 2</span>
-                                            </div>
-                                            <p className="text-[11px] text-amber-800 leading-relaxed">
-                                              El Bróker ha transmitido el borrador de términos al Armador para proceder con la nominación definitiva del buque (sustituyendo TBN) y fijación de flete.
-                                            </p>
-                                          </div>
-                                        )}
-
-                                        {/* FASE INTERMEDIA: OWNER_RECAP_PROPOSED */}
-                                        {stage === 'OWNER_RECAP_PROPOSED' && (
-                                          <div className="p-3.5 bg-purple-50/80 rounded-xl border border-purple-200 text-xs text-purple-900 space-y-1.5">
-                                            <div className="flex items-center justify-between">
-                                              <span className="font-bold flex items-center gap-1.5">
-                                                <i className="fa-solid fa-user-check text-purple-600"></i>
-                                                <span>Nominación Recibida · Consolidando Recap</span>
-                                              </span>
-                                              <span className="text-[10px] font-mono bg-purple-100 text-purple-800 px-2 py-0.5 rounded font-bold">Paso 3</span>
-                                            </div>
-                                            <p className="text-[11px] text-purple-800 leading-relaxed">
-                                              El Armador ha remitido su propuesta y buque nominado. La Mesa de Brókers está consolidando el Fixture Recap Definitivo para enviártelo a revisión y aceptación formal.
-                                            </p>
-                                          </div>
-                                        )}
-
-                                        {/* FASE INTERMEDIA: RECAP_ACCEPTED_BY_CHARTERER o CP_DRAFT_READY */}
-                                        {(stage === 'RECAP_ACCEPTED_BY_CHARTERER' || stage === 'CP_DRAFT_READY') && (
-                                          <div className="p-3.5 bg-indigo-50/80 rounded-xl border border-indigo-200 text-xs text-indigo-900 space-y-1.5">
-                                            <div className="flex items-center justify-between">
-                                              <span className="font-bold flex items-center gap-1.5">
-                                                <i className="fa-solid fa-pen-ruler text-indigo-600"></i>
-                                                <span>Fixture Recap Aceptado · Redactando Charter Party</span>
-                                              </span>
-                                              <span className="text-[10px] font-mono bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded font-bold">Paso 5</span>
-                                            </div>
-                                            <p className="text-[11px] text-indigo-800 leading-relaxed">
-                                              Has aceptado el Fixture Recap. El Bróker está redactando la Póliza oficial GENCON 1994 en el módulo Editor. En cuanto sea emitida, aparecerá aquí para tu verificación digital.
-                                            </p>
-                                          </div>
-                                        )}
-
-                                        {/* FASE: FINAL_RECAP_SENT_TO_CHARTERER / RECAP_SENT_TO_CHARTERER / SENT_TO_CHARTERER */}
-                                        {isFinalRecapSent && (
-                                          <div className="p-3.5 bg-white rounded-xl border border-purple-200 space-y-3">
-                                            <div className="flex items-center justify-between">
-                                              <span className="font-black text-xs text-purple-900 uppercase flex items-center gap-1.5">
-                                                <i className="fa-solid fa-file-signature text-purple-700"></i>
-                                                <span>Fixture Recap Definitivo Transmitido por el Bróker</span>
-                                              </span>
-                                              <span className="text-[9px] font-bold bg-purple-100 text-purple-800 px-2 py-0.5 rounded">
-                                                Revisión y Aceptación
-                                              </span>
-                                            </div>
-
-                                            {/* Vista Amplia del Fixture Recap */}
-                                            <pre className="p-3 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-60 overflow-y-auto shadow-inner">
-                                              {currentWorkflow.recap_text || 'Borrador de Recap oficial emitido por la Mesa de Brókers.'}
-                                            </pre>
-
-                                            <div className="flex flex-wrap items-center gap-2 pt-1">
-                                              <button
-                                                type="button"
-                                                onClick={() => handleChartererAcceptRecap(currentWorkflow.id)}
-                                                disabled={isSubmittingWorkflowAction}
-                                                data-solid-action="true"
-                                                style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
-                                                className="sc-btn-solid-emerald flex-1 py-2 px-3 rounded-xl !bg-emerald-600 hover:!bg-emerald-700 !text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
-                                              >
-                                                <i className="fa-solid fa-circle-check"></i>
-                                                <span className="!text-white" style={{ color: '#ffffff' }}>✅ Aceptar Fixture Recap</span>
-                                              </button>
-
-                                              <button
-                                                type="button"
-                                                onClick={() => {
-                                                  setRecapAdjustmentRemarks('');
-                                                  setRecapAdjustModalOpen(true);
-                                                }}
-                                                className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
-                                              >
-                                                <i className="fa-solid fa-pen text-slate-500"></i>
-                                                <span>✏️ Solicitar ajuste</span>
-                                              </button>
-                                            </div>
-                                          </div>
-                                        )}
-
-                                        {/* FASE: CP_SENT_FOR_VERIFICATION / CP_DRAFT_GENERATED */}
-                                        {isCpSentVerification && (
-                                          <div className="p-3.5 bg-white rounded-xl border border-indigo-200 space-y-3">
-                                            <div className="flex items-center justify-between">
-                                              <span className="font-black text-xs text-indigo-900 uppercase flex items-center gap-1.5">
-                                                <i className="fa-solid fa-file-contract text-indigo-600"></i>
-                                                <span>Charter Party (GENCON 94) Emitida para Verificación</span>
-                                              </span>
-                                              <span className="text-[9px] font-bold bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded">
-                                                {isChartererVerified ? 'Verificado por Cargador OK' : 'Pendiente tu Verificación'}
-                                              </span>
-                                            </div>
-
-                                            {/* Visor amplio de la Charter Party */}
-                                            {currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml ? (
-                                              <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
-                                                <div
-                                                  className="gencon-rendered-container w-full notranslate"
-                                                  translate="no"
-                                                  dangerouslySetInnerHTML={{
-                                                    __html: stabilizeGenconHtml(currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml, currentWorkflow, inq)
-                                                  }}
-                                                />
-                                              </div>
-                                            ) : (
-                                              <pre className="p-3.5 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner">
-                                                {currentWorkflow.cp_document_text || 'Documento de Charter Party GENCON 94 emitido por el bróker.'}
-                                              </pre>
-                                            )}
-
-                                            <div className="flex flex-wrap items-center gap-2 pt-1">
-                                              <button
-                                                type="button"
-                                                onClick={() => {
-                                                  const renderedHtml = currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml;
-                                                  printCleanGenconDocument({
-                                                    html: renderedHtml,
-                                                    text: currentWorkflow.cp_document_text,
-                                                    title: `SeaCharter Core PRO - Charter Party ${currentWorkflow.charter_party_number || ''}`,
-                                                    sealInfo: null,
-                                                  });
-                                                }}
-                                                className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                                              >
-                                                <i className="fa-solid fa-print text-slate-600"></i>
-                                                <span>PDF / Imprimir</span>
-                                              </button>
-
-                                              <button
-                                                type="button"
-                                                onClick={() => handleChartererVerifyCp(currentWorkflow.id, true)}
-                                                disabled={isSubmittingWorkflowAction || isChartererVerified}
-                                                data-solid-action="true"
-                                                style={{ color: '#ffffff', backgroundColor: isChartererVerified ? '#047857' : '#059669', borderColor: '#047857' }}
-                                                className={`sc-btn-solid-emerald flex-1 py-2 px-3 rounded-xl font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer ${
-                                                  isChartererVerified
-                                                    ? '!bg-emerald-700 !text-white'
-                                                    : '!bg-emerald-600 hover:!bg-emerald-700 !text-white'
-                                                }`}
-                                              >
-                                                <i className="fa-solid fa-certificate"></i>
-                                                <span className="!text-white" style={{ color: '#ffffff' }}>{isChartererVerified ? '✓ Conforme Sellado' : '✅ Conforme con Charter Party'}</span>
-                                              </button>
-
-                                              <button
-                                                type="button"
-                                                onClick={() => {
-                                                  setCpCorrectionRemarks('');
-                                                  setCpCorrectionModalOpen(true);
-                                                }}
-                                                className="py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
-                                              >
-                                                <i className="fa-solid fa-pen-to-square text-rose-600"></i>
-                                                <span>✏️ Solicitar corrección</span>
-                                              </button>
-                                            </div>
-                                          </div>
-                                        )}
-
-                                        {/* FASE: CP_FINAL_ISSUED */}
-                                        {isCpFinalIssued && (
-                                          <div className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-300 space-y-3">
-                                            <div className="flex items-center justify-between">
-                                              <div className="flex items-center gap-2">
-                                                <div className="w-6 h-6 rounded-md bg-emerald-600 text-white flex items-center justify-center text-xs">
-                                                  <i className="fa-solid fa-circle-check"></i>
-                                                </div>
-                                                <div>
-                                                  <h6 className="font-black text-xs text-emerald-950 uppercase">
-                                                    FIXED · Charter Party Definitiva
-                                                  </h6>
-                                                  <span className="font-mono text-[10px] text-emerald-800 font-bold">
-                                                    {currentWorkflow.charter_party_number || 'CP Cerrada'}
-                                                  </span>
-                                                </div>
-                                              </div>
-                                              <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-200 text-emerald-900">
-                                                Operación Cerrada
-                                              </span>
-                                            </div>
-
-                                            {/* Visor Completo */}
-                                            {currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml ? (
-                                              <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
-                                                <div
-                                                  className="gencon-rendered-container w-full notranslate"
-                                                  translate="no"
-                                                  dangerouslySetInnerHTML={{
-                                                    __html: stabilizeGenconHtml(currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml, currentWorkflow, inq)
-                                                  }}
-                                                />
-                                              </div>
-                                            ) : (
-                                              <pre className="p-3.5 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner">
-                                                {currentWorkflow.cp_document_text || 'Charter Party Definitiva formalizada.'}
-                                              </pre>
-                                            )}
-
-                                            <div className="flex flex-wrap items-center gap-2 pt-1">
-                                              <button
-                                                type="button"
-                                                onClick={() => {
-                                                  const renderedHtml = currentWorkflow.charter_party_json?.editorState?.renderedHtml || currentWorkflow.charter_party_json?.renderedHtml;
-                                                  printCleanGenconDocument({
-                                                    html: renderedHtml,
-                                                    text: currentWorkflow.cp_document_text,
-                                                    title: `SeaCharter Core PRO - Charter Party Definitiva ${currentWorkflow.charter_party_number || ''}`,
-                                                    sealInfo: {
-                                                      isFinal: true,
-                                                      cpNumber: currentWorkflow.charter_party_number,
-                                                      issuedAt: currentWorkflow.cp_final_issued_at,
-                                                      ownerVerifiedAt: currentWorkflow.owner_cp_verified_at,
-                                                      chartererVerifiedAt: currentWorkflow.charterer_cp_verified_at,
-                                                    },
-                                                  });
-                                                }}
-                                                className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                                              >
-                                                <i className="fa-solid fa-print"></i>
-                                                <span>PDF / Imprimir</span>
-                                              </button>
-
-                                              <button
-                                                type="button"
-                                                onClick={() => handleDispatchEmailCharterer(currentWorkflow.id)}
-                                                className="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
-                                              >
-                                                <i className="fa-regular fa-envelope text-emerald-700"></i>
-                                                <span>📧 Enviar copia por Email</span>
-                                              </button>
-                                            </div>
-                                          </div>
-                                        )}
-                                      </div>
-                                    )}
+                                    <h5 className="text-sm font-black text-slate-800">
+                                      {tPortal('Circuito de Formalización: Fixture Recap & Charter Party', lang)}
+                                    </h5>
+                                    <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+                                      {tPortal('En cuanto aceptes una cotización o se abra contacto directo con el bróker o armador, se generará aquí el borrador de Fixture Recap y la póliza oficial GENCON 94 para tu verificación digital.', lang)}
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() => setChartererCargoActiveTab('offers')}
+                                      className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition cursor-pointer"
+                                    >
+                                      {tPortal('← Ir a Ofertas & Contacto', lang)}
+                                    </button>
                                   </div>
                                 );
-                              })()}
-                            </div>
+                              }
+
+                              const stage = currentWf?.workflow_stage || 'PENDING';
+                              const isFinalRecapSent =
+                                stage === 'FINAL_RECAP_SENT_TO_CHARTERER' ||
+                                stage === 'RECAP_SENT_TO_CHARTERER' ||
+                                stage === 'SENT_TO_CHARTERER';
+                              const isCpSentVerification =
+                                stage === 'CP_SENT_FOR_VERIFICATION' ||
+                                stage === 'CP_DRAFT_GENERATED' ||
+                                stage === 'CP_DRAFT_READY';
+                              const isCpFinalIssued = stage === 'CP_FINAL_ISSUED';
+                              const isChartererVerified = Boolean(currentWf?.charterer_cp_verified_at);
+                              const isDetailsRequired = !currentWf || stage === 'CHARTERER_DETAILS_REQUIRED';
+
+                              return (
+                                <div className="p-4 bg-gradient-to-br from-indigo-50/60 to-white rounded-2xl border border-indigo-200 shadow-xs space-y-3">
+                                  <div className="flex items-center justify-between border-b border-indigo-100 pb-2 flex-wrap gap-2">
+                                    <div className="flex items-center gap-2">
+                                      <div className="w-6 h-6 rounded-md bg-indigo-700 text-white flex items-center justify-center text-xs font-bold shrink-0">
+                                        <i className="fa-solid fa-file-contract"></i>
+                                      </div>
+                                      <div>
+                                        <h5 className="font-black text-xs text-slate-900 uppercase tracking-wider">
+                                          Circuito Cerrado: Fixture Recap & Charter Party
+                                        </h5>
+                                        <p className="text-[10px] text-slate-500 font-medium">
+                                          Seguimiento contractual formal verificado en SeaCharter
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => fetchWorkflowForInquiry(inq.id)}
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition shadow-2xs cursor-pointer"
+                                        title="Actualizar estado del expediente en tiempo real"
+                                      >
+                                        <i className="fa-solid fa-arrows-rotate text-[9px] text-indigo-600"></i>
+                                        <span>↻ Actualizar</span>
+                                      </button>
+                                      {currentWf && (
+                                        <span className="px-2 py-0.5 rounded text-[9px] font-mono font-bold bg-indigo-100 text-indigo-900 border border-indigo-300">
+                                          {stage} · v{currentWf.version || 1}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {isDetailsRequired ? (
+                                    <div className="p-3 bg-white rounded-xl border border-slate-200 text-xs text-slate-600 flex items-center justify-between gap-3">
+                                      <span>Inicia el circuito formal transmitiendo tus datos operativos y de empresa al bróker.</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenChartererDetailsModal(inq)}
+                                        data-solid-action="true"
+                                        style={{ color: '#ffffff', backgroundColor: '#4f46e5', borderColor: '#4338ca' }}
+                                        className="sc-btn-solid-indigo px-3 py-1.5 rounded-lg text-white font-bold text-xs transition cursor-pointer shrink-0"
+                                      >
+                                        Enviar Detalles C/P (Sistema)
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-3 text-xs">
+                                      {/* FASE INTERMEDIA: CHARTERER_DETAILS_SUBMITTED */}
+                                      {stage === 'CHARTERER_DETAILS_SUBMITTED' && (
+                                        <div className="p-3.5 bg-blue-50/80 rounded-xl border border-blue-200 text-xs text-blue-900 space-y-1.5">
+                                          <div className="flex items-center justify-between">
+                                            <span className="font-bold flex items-center gap-1.5">
+                                              <i className="fa-solid fa-clock text-blue-600"></i>
+                                              <span>Detalles Operativos Transmitidos al Bróker</span>
+                                            </span>
+                                            <span className="text-[10px] font-mono bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-bold">Paso 1</span>
+                                          </div>
+                                          <p className="text-[11px] text-blue-800 leading-relaxed">
+                                            Tus datos de empresa, calado, restricciones y cláusulas solicitadas han sido registrados con éxito. La Mesa de Brókers está preparando el borrador de Recap preliminar para negociar con el Armador.
+                                          </p>
+                                        </div>
+                                      )}
+
+                                      {/* FASE INTERMEDIA: SENT_TO_OWNER_FOR_RECAP */}
+                                      {stage === 'SENT_TO_OWNER_FOR_RECAP' && (
+                                        <div className="p-3.5 bg-amber-50/80 rounded-xl border border-amber-200 text-xs text-amber-900 space-y-1.5">
+                                          <div className="flex items-center justify-between">
+                                            <span className="font-bold flex items-center gap-1.5">
+                                              <i className="fa-solid fa-ship text-amber-600"></i>
+                                              <span>En Negociación con el Armador</span>
+                                            </span>
+                                            <span className="text-[10px] font-mono bg-amber-100 text-amber-800 px-2 py-0.5 rounded font-bold">Paso 2</span>
+                                          </div>
+                                          <p className="text-[11px] text-amber-800 leading-relaxed">
+                                            El Bróker ha transmitido el borrador de términos al Armador para proceder con la nominación definitiva del buque (sustituyendo TBN) y fijación de flete.
+                                          </p>
+                                        </div>
+                                      )}
+
+                                      {/* FASE INTERMEDIA: OWNER_RECAP_PROPOSED */}
+                                      {stage === 'OWNER_RECAP_PROPOSED' && (
+                                        <div className="p-3.5 bg-purple-50/80 rounded-xl border border-purple-200 text-xs text-purple-900 space-y-1.5">
+                                          <div className="flex items-center justify-between">
+                                            <span className="font-bold flex items-center gap-1.5">
+                                              <i className="fa-solid fa-user-check text-purple-600"></i>
+                                              <span>Nominación Recibida · Consolidando Recap</span>
+                                            </span>
+                                            <span className="text-[10px] font-mono bg-purple-100 text-purple-800 px-2 py-0.5 rounded font-bold">Paso 3</span>
+                                          </div>
+                                          <p className="text-[11px] text-purple-800 leading-relaxed">
+                                            El Armador ha remitido su propuesta y buque nominado. La Mesa de Brókers está consolidando el Fixture Recap Definitivo para enviártelo a revisión y aceptación formal.
+                                          </p>
+                                        </div>
+                                      )}
+
+                                      {/* FASE INTERMEDIA: RECAP_ACCEPTED_BY_CHARTERER o CP_DRAFT_READY */}
+                                      {(stage === 'RECAP_ACCEPTED_BY_CHARTERER' || stage === 'CP_DRAFT_READY') && (
+                                        <div className="p-3.5 bg-indigo-50/80 rounded-xl border border-indigo-200 text-xs text-indigo-900 space-y-1.5">
+                                          <div className="flex items-center justify-between">
+                                            <span className="font-bold flex items-center gap-1.5">
+                                              <i className="fa-solid fa-pen-ruler text-indigo-600"></i>
+                                              <span>Fixture Recap Aceptado · Redactando Charter Party</span>
+                                            </span>
+                                            <span className="text-[10px] font-mono bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded font-bold">Paso 5</span>
+                                          </div>
+                                          <p className="text-[11px] text-indigo-800 leading-relaxed">
+                                            Has aceptado el Fixture Recap. El Bróker está redactando la Póliza oficial GENCON 1994 en el módulo Editor. En cuanto sea emitida, aparecerá aquí para tu verificación digital.
+                                          </p>
+                                        </div>
+                                      )}
+
+                                      {/* FASE: FINAL_RECAP_SENT_TO_CHARTERER / RECAP_SENT_TO_CHARTERER / SENT_TO_CHARTERER */}
+                                      {isFinalRecapSent && (
+                                        <div className="p-3.5 bg-white rounded-xl border border-purple-200 space-y-3">
+                                          <div className="flex items-center justify-between">
+                                            <span className="font-black text-xs text-purple-900 uppercase flex items-center gap-1.5">
+                                              <i className="fa-solid fa-file-signature text-purple-700"></i>
+                                              <span>Fixture Recap Definitivo Transmitido por el Bróker</span>
+                                            </span>
+                                            <span className="text-[9px] font-bold bg-purple-100 text-purple-800 px-2 py-0.5 rounded">
+                                              Revisión y Aceptación
+                                            </span>
+                                          </div>
+
+                                          {/* Vista Amplia del Fixture Recap */}
+                                          <pre className="p-3 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-60 overflow-y-auto shadow-inner">
+                                            {currentWf.recap_text || 'Borrador de Recap oficial emitido por la Mesa de Brókers.'}
+                                          </pre>
+
+                                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                                            <button
+                                              type="button"
+                                              onClick={() => handleChartererAcceptRecap(currentWf.id)}
+                                              disabled={isSubmittingWorkflowAction}
+                                              data-solid-action="true"
+                                              style={{ color: '#ffffff', backgroundColor: '#059669', borderColor: '#047857' }}
+                                              className="sc-btn-solid-emerald flex-1 py-2 px-3 rounded-xl !bg-emerald-600 hover:!bg-emerald-700 !text-white font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+                                            >
+                                              <i className="fa-solid fa-circle-check"></i>
+                                              <span className="!text-white" style={{ color: '#ffffff' }}>✅ Aceptar Fixture Recap</span>
+                                            </button>
+
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setRecapAdjustmentRemarks('');
+                                                setRecapAdjustModalOpen(true);
+                                              }}
+                                              className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
+                                            >
+                                              <i className="fa-solid fa-pen text-slate-500"></i>
+                                              <span>✏️ Solicitar ajuste</span>
+                                            </button>
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      {/* FASE: CP_SENT_FOR_VERIFICATION / CP_DRAFT_GENERATED */}
+                                      {isCpSentVerification && (
+                                        <div className="p-3.5 bg-white rounded-xl border border-indigo-200 space-y-3">
+                                          <div className="flex items-center justify-between">
+                                            <span className="font-black text-xs text-indigo-900 uppercase flex items-center gap-1.5">
+                                              <i className="fa-solid fa-file-contract text-indigo-600"></i>
+                                              <span>Charter Party (GENCON 94) Emitida para Verificación</span>
+                                            </span>
+                                            <span className="text-[9px] font-bold bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded">
+                                              {isChartererVerified ? 'Verificado por Cargador OK' : 'Pendiente tu Verificación'}
+                                            </span>
+                                          </div>
+
+                                          {/* Visor amplio de la Charter Party */}
+                                          {currentWf.charter_party_json?.editorState?.renderedHtml || currentWf.charter_party_json?.renderedHtml ? (
+                                            <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
+                                              <div
+                                                className="gencon-rendered-container w-full notranslate"
+                                                translate="no"
+                                                dangerouslySetInnerHTML={{
+                                                  __html: stabilizeGenconHtml(currentWf.charter_party_json?.editorState?.renderedHtml || currentWf.charter_party_json?.renderedHtml, currentWf, inq)
+                                                }}
+                                              />
+                                            </div>
+                                          ) : (
+                                            <pre className="p-3.5 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner">
+                                              {currentWf.cp_document_text || 'Documento de Charter Party GENCON 94 emitido por el bróker.'}
+                                            </pre>
+                                          )}
+
+                                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                const renderedHtml = currentWf.charter_party_json?.editorState?.renderedHtml || currentWf.charter_party_json?.renderedHtml;
+                                                printCleanGenconDocument({
+                                                  html: renderedHtml,
+                                                  text: currentWf.cp_document_text,
+                                                  title: `SeaCharter Core PRO - Charter Party ${currentWf.charter_party_number || ''}`,
+                                                  sealInfo: null,
+                                                });
+                                              }}
+                                              className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs border border-slate-300 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                            >
+                                              <i className="fa-solid fa-print text-slate-600"></i>
+                                              <span>PDF / Imprimir</span>
+                                            </button>
+
+                                            <button
+                                              type="button"
+                                              onClick={() => handleChartererVerifyCp(currentWf.id, true)}
+                                              disabled={isSubmittingWorkflowAction || isChartererVerified}
+                                              data-solid-action="true"
+                                              style={{ color: '#ffffff', backgroundColor: isChartererVerified ? '#047857' : '#059669', borderColor: '#047857' }}
+                                              className={`sc-btn-solid-emerald flex-1 py-2 px-3 rounded-xl font-black text-xs transition shadow-xs flex items-center justify-center gap-2 cursor-pointer ${
+                                                isChartererVerified
+                                                  ? '!bg-emerald-700 !text-white'
+                                                  : '!bg-emerald-600 hover:!bg-emerald-700 !text-white'
+                                              }`}
+                                            >
+                                              <i className="fa-solid fa-certificate"></i>
+                                              <span className="!text-white" style={{ color: '#ffffff' }}>{isChartererVerified ? '✓ Conforme Sellado' : '✅ Conforme con Charter Party'}</span>
+                                            </button>
+
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setCpCorrectionRemarks('');
+                                                setCpCorrectionModalOpen(true);
+                                              }}
+                                              className="py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
+                                            >
+                                              <i className="fa-solid fa-pen-to-square text-rose-600"></i>
+                                              <span>✏️ Solicitar corrección</span>
+                                            </button>
+                                          </div>
+                                        </div>
+                                      )}
+
+                                      {/* FASE: CP_FINAL_ISSUED */}
+                                      {isCpFinalIssued && (
+                                        <div className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-300 space-y-3">
+                                          <div className="flex items-center justify-between">
+                                            <div className="flex items-center gap-2">
+                                              <div className="w-6 h-6 rounded-md bg-emerald-600 text-white flex items-center justify-center text-xs">
+                                                <i className="fa-solid fa-circle-check"></i>
+                                              </div>
+                                              <div>
+                                                <h6 className="font-black text-xs text-emerald-950 uppercase">
+                                                  FIXED · Charter Party Definitiva
+                                                </h6>
+                                                <span className="font-mono text-[10px] text-emerald-800 font-bold">
+                                                  {currentWf.charter_party_number || 'CP Cerrada'}
+                                                </span>
+                                              </div>
+                                            </div>
+                                            <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider bg-emerald-200 text-emerald-900">
+                                              Operación Cerrada
+                                            </span>
+                                          </div>
+
+                                          {/* Visor Completo */}
+                                          {currentWf.charter_party_json?.editorState?.renderedHtml || currentWf.charter_party_json?.renderedHtml ? (
+                                            <div className="p-3.5 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-[540px] overflow-y-auto shadow-inner text-xs">
+                                              <div
+                                                className="gencon-rendered-container w-full notranslate"
+                                                translate="no"
+                                                dangerouslySetInnerHTML={{
+                                                  __html: stabilizeGenconHtml(currentWf.charter_party_json?.editorState?.renderedHtml || currentWf.charter_party_json?.renderedHtml, currentWf, inq)
+                                                }}
+                                              />
+                                            </div>
+                                          ) : (
+                                            <pre className="p-3.5 bg-slate-900 text-slate-100 rounded-xl text-[11px] font-mono leading-relaxed whitespace-pre-wrap max-h-72 overflow-y-auto shadow-inner">
+                                              {currentWf.cp_document_text || 'Charter Party Definitiva formalizada.'}
+                                            </pre>
+                                          )}
+
+                                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                const renderedHtml = currentWf.charter_party_json?.editorState?.renderedHtml || currentWf.charter_party_json?.renderedHtml;
+                                                printCleanGenconDocument({
+                                                  html: renderedHtml,
+                                                  text: currentWf.cp_document_text,
+                                                  title: `SeaCharter Core PRO - Charter Party Definitiva ${currentWf.charter_party_number || ''}`,
+                                                  sealInfo: {
+                                                    isFinal: true,
+                                                    cpNumber: currentWf.charter_party_number,
+                                                    issuedAt: currentWf.cp_final_issued_at,
+                                                    ownerVerifiedAt: currentWf.owner_cp_verified_at,
+                                                    chartererVerifiedAt: currentWf.charterer_cp_verified_at,
+                                                  },
+                                                });
+                                              }}
+                                              className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                            >
+                                              <i className="fa-solid fa-print"></i>
+                                              <span>PDF / Imprimir</span>
+                                            </button>
+
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDispatchEmailCharterer(currentWf.id)}
+                                              className="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer"
+                                            >
+                                              <i className="fa-regular fa-envelope text-emerald-700"></i>
+                                              <span>📧 Enviar copia por Email</span>
+                                            </button>
+                                          </div>
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </div>
-                        </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -4803,6 +5109,26 @@ Departamento de Fletamentos
                       />
                     </div>
 
+                    {/* Selector de Tipo de Buque */}
+                    <div className="md:col-span-2">
+                      <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                        {tPortal('Tipo de Buque', lang)}
+                      </label>
+                      <select
+                        value={filterVesselType}
+                        onChange={(e) => setFilterVesselType(e.target.value)}
+                        className="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-semibold"
+                      >
+                        <option value="COMMERCIAL">{tPortal('Carga Comercial (Sin Pasaje)', lang)}</option>
+                        <option value="BULK_GENERAL">{tPortal('Bulk / General Cargo', lang)}</option>
+                        <option value="CEMENT">{tPortal('Cement / Silo', lang)}</option>
+                        <option value="REEFER">{tPortal('Reefer', lang)}</option>
+                        <option value="TANKER">{tPortal('Tanker', lang)}</option>
+                        <option value="RORO">{tPortal('Ro-Ro', lang)}</option>
+                        <option value="ALL">{tPortal('Todos (incl. Pasaje)', lang)}</option>
+                      </select>
+                    </div>
+
                     {/* Botón de Actualizar Radar */}
                     <div className="md:col-span-2">
                       <button
@@ -4949,7 +5275,7 @@ Departamento de Fletamentos
 
                     <div className="flex items-center justify-between text-xs text-white font-semibold px-1">
                       <span>
-                        {tPortal('Mostrando buques ordenados por proximidad al POL', lang)} ({radarResults.vessels.length})
+                        {tPortal('Mostrando buques ordenados por proximidad al POL', lang)} ({filteredRadarVessels.length} {tPortal('candidatos visibles', lang)}{radarResults.vessels?.length && radarResults.vessels.length !== filteredRadarVessels.length ? ` ${tPortal('de', lang)} ${radarResults.vessels.length} ${tPortal('detectados', lang)}` : ''})
                       </span>
                       {radarResults.pol && (
                         <span className="font-mono text-[11px]">
@@ -4958,18 +5284,18 @@ Departamento de Fletamentos
                       )}
                     </div>
 
-                    {radarResults.vessels.length === 0 ? (
+                    {filteredRadarVessels.length === 0 ? (
                       <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-slate-500">
                         <p className="text-sm font-semibold">
-                          {tPortal('No se encontraron buques en el radio seleccionado.', lang)}
+                          {tPortal('No se encontraron buques con los filtros seleccionados.', lang)}
                         </p>
                         <p className="text-xs text-slate-400 mt-1">
-                          {tPortal('Prueba aumentando el radio de búsqueda o relajando los filtros de DWT y calado.', lang)}
+                          {tPortal('Prueba relajando los filtros de DWT, Tipo de Buque o estado de lastre.', lang)}
                         </p>
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                        {radarResults.vessels.map((v, idx) => {
+                        {filteredRadarVessels.map((v, idx) => {
                           const isAnchored = Boolean(v.is_anchored);
                           const rawReadiness = v.readiness_label || (
                             v.dispatch_readiness === 'PORTAL_OWNER'
@@ -5112,142 +5438,308 @@ Departamento de Fletamentos
         {/* =============================================================== */}
         {/* PESTAÑA 4: HISTORIAL DE RECAPS (SOLO LECTURA / DOBLE CIEGO)    */}
         {/* =============================================================== */}
-        {activeTab === 'recaps' && (
-          <div className="w-full max-w-none px-4 lg:px-6 space-y-6">
-            <header className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center justify-between flex-wrap gap-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center text-lg">
-                  <i className="fa-solid fa-file-contract"></i>
+        {activeTab === 'recaps' && (() => {
+          const toggleRecapExpanded = (id) => {
+            setExpandedRecapIds((prev) => {
+              const next = new Set(prev);
+              if (next.has(id)) {
+                next.delete(id);
+              } else {
+                next.add(id);
+              }
+              return next;
+            });
+          };
+
+          let list = [...recapsList];
+
+          // 1. Consolidación de versiones: si showDraftHistory está apagado, un mismo fixture_id muestra solo la más reciente/final
+          if (!showDraftHistory) {
+            const byFixture = new Map();
+            list.forEach((r) => {
+              const key = String(r.fixture_id || r.reference || r.id);
+              if (!byFixture.has(key)) {
+                byFixture.set(key, r);
+              } else {
+                const existing = byFixture.get(key);
+                if (r.mode === 'final' && existing.mode !== 'final') {
+                  byFixture.set(key, r);
+                } else if (r.created_at && existing.created_at && new Date(r.created_at) > new Date(existing.created_at)) {
+                  if (existing.mode !== 'final' || r.mode === 'final') {
+                    byFixture.set(key, r);
+                  }
+                }
+              }
+            });
+            list = Array.from(byFixture.values());
+          }
+
+          // 2. Filtro de modo: Todos, FINAL / FIXED, ON SUBS
+          if (recapsModeFilter === 'FINAL') {
+            list = list.filter((r) => r.mode === 'final' || r.is_fixed || r.status === 'FIXED');
+          } else if (recapsModeFilter === 'ON_SUBS') {
+            list = list.filter((r) => r.mode !== 'final' && !r.is_fixed && r.status !== 'FIXED');
+          }
+
+          // 3. Buscador por referencia, puerto o mercancía
+          if (recapsSearchQuery.trim()) {
+            const q = recapsSearchQuery.trim().toLowerCase();
+            list = list.filter((r) => {
+              const ref = String(r.fixture_id || r.reference || r.id || '').toLowerCase();
+              const lp = String(r.load_port || '').toLowerCase();
+              const dp = String(r.discharge_port || '').toLowerCase();
+              const cargo = String(r.cargo_type || '').toLowerCase();
+              const v = String(r.vessel_name || '').toLowerCase();
+              return ref.includes(q) || lp.includes(q) || dp.includes(q) || cargo.includes(q) || v.includes(q);
+            });
+          }
+
+          const visibleRecaps = list;
+
+          return (
+            <div className="w-full max-w-none px-4 lg:px-6 space-y-6">
+              <header className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex items-center justify-between flex-wrap gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center text-lg">
+                    <i className="fa-solid fa-file-contract"></i>
+                  </div>
+                  <div>
+                    <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
+                      <span>{tPortal('Historial de Recaps Oficiales', lang)}</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-mono">
+                        {visibleRecaps.length}{visibleRecaps.length !== recapsList.length ? ` / ${recapsList.length}` : ''}
+                      </span>
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      {tPortal('Copia formal de términos acordados para tus cargas bajo intermediación de bróker verificado (On Subs & Final Recaps).', lang)}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
-                    <span>{tPortal('Historial de Recaps Oficiales', lang)}</span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-600 border border-slate-200 font-mono">
-                      {recapsList.length}
+                <div className="text-[11px] text-slate-500 font-medium bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 flex items-center gap-2">
+                  <i className="fa-solid fa-user-secret text-indigo-600"></i>
+                  <span>{tPortal('Doble Ciego Activo: Vista confidencial filtrada para el cargador', lang)}</span>
+                </div>
+              </header>
+
+              {/* Barra de Búsqueda y Filtros Rápidos */}
+              <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 flex-1 min-w-[260px] flex-wrap sm:flex-nowrap">
+                  <div className="relative flex-1 min-w-[180px]">
+                    <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400 text-xs">
+                      🔍
                     </span>
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    {tPortal('Copia formal de términos acordados para tus cargas bajo intermediación de bróker verificado (On Subs & Final Recaps).', lang)}
+                    <input
+                      type="text"
+                      value={recapsSearchQuery}
+                      onChange={(e) => setRecapsSearchQuery(e.target.value)}
+                      placeholder={tPortal('Buscar por referencia, puerto o mercancía...', lang)}
+                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium"
+                    />
+                    {recapsSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setRecapsSearchQuery('')}
+                        className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs shrink-0">
+                    {[
+                      { id: 'ALL', label: 'Todos' },
+                      { id: 'FINAL', label: 'FINAL / FIXED' },
+                      { id: 'ON_SUBS', label: 'ON SUBS' },
+                    ].map((pill) => {
+                      const isSelected = recapsModeFilter === pill.id;
+                      return (
+                        <button
+                          key={pill.id}
+                          type="button"
+                          onClick={() => setRecapsModeFilter(pill.id)}
+                          data-solid-action={isSelected ? "true" : undefined}
+                          style={isSelected ? { backgroundColor: '#2563eb', color: '#ffffff', borderColor: '#1d4ed8' } : undefined}
+                          className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer text-xs ${
+                            isSelected
+                              ? 'bg-blue-600 text-white shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          <span style={isSelected ? { color: '#ffffff' } : undefined}>{tPortal(pill.label, lang)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Toggle: Mostrar historial de borradores */}
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer select-none shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={showDraftHistory}
+                    onChange={(e) => setShowDraftHistory(e.target.checked)}
+                    className="rounded text-blue-600 focus:ring-blue-500 w-3.5 h-3.5 cursor-pointer"
+                  />
+                  <span>{tPortal('Mostrar historial de borradores', lang)}</span>
+                </label>
+              </div>
+
+              {visibleRecaps.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-3 shadow-xs">
+                  <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 mx-auto flex items-center justify-center text-xl">
+                    <i className="fa-regular fa-folder-open"></i>
+                  </div>
+                  <h3 className="font-bold text-sm text-slate-800">
+                    {tPortal('No hay recapitulativos que coincidan con la búsqueda', lang)}
+                  </h3>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    {tPortal('Prueba relajando los filtros o desmarcando el filtro de estado.', lang)}
                   </p>
                 </div>
-              </div>
-              <div className="text-[11px] text-slate-500 font-medium bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200 flex items-center gap-2">
-                <i className="fa-solid fa-user-secret text-indigo-600"></i>
-                <span>{tPortal('Doble Ciego Activo: Vista confidencial filtrada para el cargador', lang)}</span>
-              </div>
-            </header>
+              ) : (
+                <div className="space-y-3">
+                  {visibleRecaps.map((recap) => {
+                    const isFinal = recap.mode === 'final';
+                    const dateLabel = recap.created_at ? new Date(recap.created_at).toLocaleString() : 'Fecha N/D';
+                    const isExpanded = expandedRecapIds.has(recap.id);
 
-            {recapsList.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center space-y-3 shadow-xs">
-                <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 mx-auto flex items-center justify-center text-xl">
-                  <i className="fa-regular fa-folder-open"></i>
+                    const formattedFreight = (() => {
+                      const raw = recap.freight_rate_usd;
+                      if (raw != null && raw !== '' && raw !== '-') {
+                        const val = Number(raw);
+                        const displayVal = Number.isFinite(val)
+                          ? val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                          : raw;
+                        return `$${displayVal} ${recap.rate_basis || 'USD/MT'}`;
+                      }
+                      return tPortal('Pendiente / N/D', lang);
+                    })();
+
+                    return (
+                      <article
+                        key={recap.id}
+                        className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3 hover:border-slate-300 transition"
+                      >
+                        {/* Cabecera Limpia de la Tarjeta */}
+                        <div className="flex items-center justify-between gap-3 flex-wrap border-b border-slate-100 pb-3">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 ${
+                                isFinal
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                  : 'bg-indigo-100 text-indigo-800 border border-indigo-300'
+                              }`}
+                            >
+                              <i className={`fa-solid ${isFinal ? 'fa-certificate' : 'fa-hourglass-half'}`}></i>
+                              <span>{isFinal ? 'FINAL / FIXED' : 'ON SUBS'}</span>
+                            </span>
+
+                            <span className="text-xs font-mono font-bold text-slate-800">
+                              Ref #{recap.fixture_id || recap.id}
+                            </span>
+
+                            <span className="text-slate-300">·</span>
+
+                            <span className="text-xs font-black text-slate-900">
+                              {recap.load_port} &rarr; {recap.discharge_port}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] text-slate-400 font-medium hidden sm:inline">
+                              {dateLabel}
+                            </span>
+
+                            {/* Botón Ver texto ▼ / ▲ */}
+                            <button
+                              type="button"
+                              onClick={() => toggleRecapExpanded(recap.id)}
+                              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition flex items-center gap-1 cursor-pointer border border-slate-200"
+                            >
+                              <span>{isExpanded ? 'Ocultar texto ▲' : 'Ver texto ▼'}</span>
+                            </button>
+
+                            {/* Botón Copiar */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (navigator?.clipboard?.writeText) {
+                                  navigator.clipboard.writeText(recap.recap_text);
+                                  setCopiedRecapId(recap.id);
+                                  setTimeout(() => setCopiedRecapId(null), 2500);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border border-slate-200"
+                              title={tPortal('Copiar texto de este recap', lang)}
+                            >
+                              <i className={`fa-solid ${copiedRecapId === recap.id ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
+                              <span>{copiedRecapId === recap.id ? tPortal('Copiado', lang) : tPortal('Copiar', lang)}</span>
+                            </button>
+
+                            {/* Botón PDF / Imprimir */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                printCleanGenconDocument({
+                                  text: recap.recap_text,
+                                  title: `SeaCharter Core PRO - Recap #${recap.fixture_id || recap.id}`,
+                                });
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border border-indigo-200 shadow-2xs"
+                              title={tPortal('Imprimir o guardar en PDF', lang)}
+                            >
+                              <i className="fa-solid fa-print"></i>
+                              <span>PDF / Imprimir</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Resumen de Términos Operativos */}
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 rounded-xl p-3 border border-slate-100 text-xs">
+                          <div>
+                            <span className="text-[10px] text-slate-400 font-bold uppercase block">{tPortal('Mercancía / Cantidad', lang)}</span>
+                            <span className="font-bold text-slate-800">
+                              {recap.cargo_type || 'Granel'} · {Number(recap.quantity_mt || 0).toLocaleString()} MT
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400 font-bold uppercase block">{tPortal('Flete Acordado', lang)}</span>
+                            <span className="font-bold text-emerald-700 font-mono">
+                              {formattedFreight}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400 font-bold uppercase block">{tPortal('Términos de Flete', lang)}</span>
+                            <span className="font-bold text-slate-800">{recap.freight_terms || 'FIOST'}</span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400 font-bold uppercase block">{tPortal('Buque Asignado', lang)}</span>
+                            <span className="font-bold text-indigo-900 font-mono">
+                              {recap.is_tbn ? 'M/V TBN' : `M/V ${recap.vessel_name || 'Nominado'}${recap.vessel_imo ? ` (IMO ${recap.vessel_imo})` : ''}`}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Visor de Texto del Recap (Solo visible si está desplegado) */}
+                        {isExpanded && (
+                          <div className="pt-2 animate-in fade-in duration-150">
+                            <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                              <span>{tPortal('Copia Oficial (Solo Lectura · Sin datos sensibles)', lang)}</span>
+                            </div>
+                            <pre className="p-3 bg-slate-900 text-slate-200 rounded-xl text-[11px] font-mono leading-relaxed overflow-x-auto whitespace-pre-wrap max-h-72 overflow-y-auto border border-slate-800">
+                              {recap.recap_text}
+                            </pre>
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
                 </div>
-                <h3 className="font-bold text-sm text-slate-800">
-                  {tPortal('No hay recapitulativos registrados todavía', lang)}
-                </h3>
-                <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  {tPortal('Cuando el bróker emita un Fixture Recap (On Subs) o un Final Recap (Clean) asociado a tus requerimientos, aparecerá documentado aquí de forma automática.', lang)}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {recapsList.map((recap) => {
-                  const isFinal = recap.mode === 'final';
-                  const dateLabel = recap.created_at ? new Date(recap.created_at).toLocaleString() : 'Fecha N/D';
-
-                  return (
-                    <article
-                      key={recap.id}
-                      className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4 hover:border-slate-300 transition"
-                    >
-                      <div className="flex items-center justify-between gap-3 flex-wrap border-b border-slate-100 pb-3">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span
-                            className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 ${
-                              isFinal
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                : 'bg-indigo-100 text-indigo-800 border border-indigo-300'
-                            }`}
-                          >
-                            <i className={`fa-solid ${isFinal ? 'fa-certificate' : 'fa-hourglass-half'}`}></i>
-                            <span>{isFinal ? 'FINAL RECAP (FIXED / CLEAN)' : 'FIXTURE RECAP (ON SUBS)'}</span>
-                          </span>
-
-                          <span className="text-xs font-mono font-bold text-slate-800">
-                            Ref #{recap.fixture_id || recap.id}
-                          </span>
-
-                          <span className="text-slate-300">·</span>
-
-                          <span className="text-xs font-black text-slate-900">
-                            {recap.load_port} &rarr; {recap.discharge_port}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] text-slate-400 font-medium">
-                            {dateLabel}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (navigator?.clipboard?.writeText) {
-                                navigator.clipboard.writeText(recap.recap_text);
-                                setCopiedRecapId(recap.id);
-                                setTimeout(() => setCopiedRecapId(null), 2500);
-                              }
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border border-slate-200"
-                            title={tPortal('Copiar texto de este recap', lang)}
-                          >
-                            <i className={`fa-solid ${copiedRecapId === recap.id ? 'fa-check text-emerald-600' : 'fa-copy'}`}></i>
-                            <span>{copiedRecapId === recap.id ? tPortal('Copiado', lang) : tPortal('Copiar', lang)}</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Resumen de Términos Operativos */}
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 rounded-xl p-3 border border-slate-100 text-xs">
-                        <div>
-                          <span className="text-[10px] text-slate-400 font-bold uppercase block">{tPortal('Mercancía / Cantidad', lang)}</span>
-                          <span className="font-bold text-slate-800">
-                            {recap.cargo_type || 'Granel'} · {Number(recap.quantity_mt || 0).toLocaleString()} MT
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[10px] text-slate-400 font-bold uppercase block">{tPortal('Flete Acordado', lang)}</span>
-                          <span className="font-bold text-emerald-700 font-mono">
-                            ${recap.freight_rate_usd != null ? recap.freight_rate_usd : '-'} {recap.rate_basis || 'USD/MT'}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-[10px] text-slate-400 font-bold uppercase block">{tPortal('Términos de Flete', lang)}</span>
-                          <span className="font-bold text-slate-800">{recap.freight_terms || 'FIOST'}</span>
-                        </div>
-                        <div>
-                          <span className="text-[10px] text-slate-400 font-bold uppercase block">{tPortal('Buque Asignado', lang)}</span>
-                          <span className="font-bold text-indigo-900 font-mono">
-                            {recap.is_tbn ? 'M/V TBN' : `M/V ${recap.vessel_name || 'Nominado'}${recap.vessel_imo ? ` (IMO ${recap.vessel_imo})` : ''}`}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Visor de Texto del Recap (Solo Lectura) */}
-                      <div>
-                        <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                          <span>{tPortal('Copia Oficial (Solo Lectura · Sin datos sensibles)', lang)}</span>
-                        </div>
-                        <pre className="p-3 bg-slate-900 text-slate-200 rounded-xl text-[11px] font-mono leading-relaxed overflow-x-auto whitespace-pre-wrap max-h-72 overflow-y-auto border border-slate-800">
-                          {recap.recap_text}
-                        </pre>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
+              )}
+            </div>
+          );
+        })()}
         </div>
       </div>
       )}
