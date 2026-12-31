@@ -95,6 +95,9 @@ import {
   notifiedEventIds,
   registrarEventoNotificado,
   lanzarAlertaProactivaMadre,
+  evaluarYNotificarPdasBroker,
+  announcedPdaIds,
+  ANNOUNCED_PDA_IDS_STORAGE_KEY,
 } from '../utils/madreProactiveBridge.js';
 export {
   resolveMaritimeLegGeometry,
@@ -4240,35 +4243,28 @@ export default function BrokerDeskWorkspace() {
       setFixtures(loadedFixtures);
       setKpis(computeKpisFromFixtures(loadedFixtures));
 
-      // Extraer mapa de PDAs reales del backend y avisar proactivamente a MADRE si hay proformas nuevas
+      // Extraer mapa de PDAs reales del backend
       const nextPdasMap = {};
       for (const f of loadedFixtures) {
         if (!f || !f.id) continue;
         const pdaInfo = extractBackendPdasFromFixture(f, effectiveUserId);
         nextPdasMap[String(f.id)] = pdaInfo;
-
-        if (pdaInfo.count > 0 && pdaInfo.latestPda && pdaInfo.latestPdaTs > (sessionStartTsRef.current - 120000)) {
-          const pdaKey = `pda_quote_${f.id}_${pdaInfo.latestPda.invite_id || pdaInfo.latestPda.submitted_at || pdaInfo.latestPda.at || pdaInfo.latestPdaTs}`;
-          if (!notifiedEventIds.has(pdaKey)) {
-            registrarEventoNotificado(pdaKey);
-            const alertType = pdaInfo.count >= 2 ? 'comparativa_pdas' : 'pda_recibida';
-            lanzarAlertaProactivaMadre(alertType, {
-              fixtureId: f.id,
-              expedienteRef: f.reference || f.quick_ref || f.contract_reference || '',
-              pdas: pdaInfo.pdas,
-              total_pda_usd: pdaInfo.latestAmount,
-              port: pdaInfo.latestPda.port || f.load_port,
-              port_role: pdaInfo.latestPda.port_role || 'POL',
-              agency_name: pdaInfo.latestPda.agency_name,
-              comparativa: {
-                pdas: pdaInfo.pdas,
-                count: pdaInfo.count,
-              },
-            }).catch(() => {});
-          }
-        }
+        f.pdaInfo = pdaInfo;
       }
       setBackendPdasByFixture(nextPdasMap);
+
+      // Evaluación proactiva blindada: baseline silencioso en login y filtrado estricto post-login
+      evaluarYNotificarPdasBroker({
+        fixtures: loadedFixtures,
+        pdasByFixture: nextPdasMap,
+        effectiveUserId,
+        currentFixtureId: drawerFixture?.id || (typeof window !== 'undefined' ? (window.activeFixtureId || window.currentFixtureId) : null),
+        currentFixtureRef: drawerFixture?.reference || (typeof window !== 'undefined' ? (window.currentFixtureRef || window.activeProjectRef) : ''),
+        isBrokerDeskOpen: Boolean(
+          (typeof window !== 'undefined' && (window.globalViewMode === 'BRK' || (typeof window.getGlobalViewMode === 'function' && window.getGlobalViewMode() === 'BRK'))) ||
+          (typeof document !== 'undefined' && document.getElementById('broker-desk-root'))
+        ),
+      });
     } catch (err) {
       console.warn('[BrokerDesk] Notice fetching fixtures:', err);
     } finally {

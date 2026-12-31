@@ -35,8 +35,102 @@ let isRadarPollingActive = false;
 let lastMandateAlertTimestamp = 0;
 const MANDATE_COOLDOWN_MS = 15000;
 
+// Storage key persistente en localStorage para IDs de PDAs anunciadas
+export const ANNOUNCED_PDA_IDS_STORAGE_KEY = 'seacharter_madre_announced_pda_ids_v1';
+
+// Set de IDs de PDAs ya anunciadas o absorbidas en baseline
+export const announcedPdaIds = new Set();
+
+// Control de sesión e hidratación inicial
+let sessionStartedAt = Date.now();
+let isInitialHydration = true;
+let hasCompletedInitialSync = false;
+const STARTUP_GRACE_MS = 10000;
+
+export function getSessionStartedAt() {
+  return sessionStartedAt;
+}
+
+export function setSessionStartedAt(ts) {
+  sessionStartedAt = Number(ts) || Date.now();
+}
+
+export function getInitialHydrationState() {
+  return {
+    isInitialHydration,
+    hasCompletedInitialSync
+  };
+}
+
+export function setInitialHydrationCompleted() {
+  isInitialHydration = false;
+  hasCompletedInitialSync = true;
+}
+
 // Set de eventos ya notificados (deduplicación anti-ruido)
 export const notifiedEventIds = new Set();
+
+export function cargarAnnouncedPdaIds() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const stored = localStorage.getItem(ANNOUNCED_PDA_IDS_STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((id) => {
+            if (id) {
+              const str = String(id).trim();
+              if (str) {
+                announcedPdaIds.add(str);
+                notifiedEventIds.add(str);
+              }
+            }
+          });
+        }
+      }
+    }
+  } catch (_) {}
+  return announcedPdaIds;
+}
+
+export function registrarPdaAnunciada(pdaId) {
+  if (!pdaId) return;
+  const strId = String(pdaId).trim();
+  if (!strId) return;
+  announcedPdaIds.add(strId);
+  notifiedEventIds.add(strId);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const arr = Array.from(announcedPdaIds).slice(-500);
+      localStorage.setItem(ANNOUNCED_PDA_IDS_STORAGE_KEY, JSON.stringify(arr));
+    }
+  } catch (_) {}
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const arr = Array.from(notifiedEventIds).slice(-200);
+      sessionStorage.setItem('madre_notified_event_ids', JSON.stringify(arr));
+    }
+  } catch (_) {}
+}
+
+export function esPdaYaAnunciada(pdaId) {
+  if (!pdaId) return true;
+  const strId = String(pdaId).trim();
+  if (!strId) return true;
+  cargarAnnouncedPdaIds();
+  return announcedPdaIds.has(strId) || notifiedEventIds.has(strId);
+}
+
+export function getPdaQuoteUniqueId(pda, fixtureId = '') {
+  if (!pda) return '';
+  const rawId = pda.id || pda.invite_id || pda.inviteId || pda.pda_id || pda.pdaId;
+  if (rawId) return String(rawId).trim();
+  const rawTs = pda.submitted_at || pda.responded_at || pda.updated_at || pda.created_at || pda.at || pda.date || '';
+  const rawAgency = pda.agency_name || pda.agentName || '';
+  const rawAmt = pda.total_pda_usd || pda.amount || '';
+  const fix = fixtureId ? `fix_${fixtureId}_` : '';
+  return `${fix}${rawAgency}_${rawAmt}_${rawTs}`.replace(/\s+/g, '_');
+}
 
 export function cargarNotifiedEventIds() {
   try {
@@ -52,6 +146,7 @@ export function cargarNotifiedEventIds() {
       }
     }
   } catch (_) {}
+  cargarAnnouncedPdaIds();
 }
 
 export function registrarEventoNotificado(id) {
@@ -352,7 +447,7 @@ export function evaluarAlertaProactivaMadre(resultadoCalculo = null, estadoPanta
  * TAREA 3: Llamada Silenciosa a madre-chat e Intervención en Cabecera
  * Mantiene el panel de chat de MADRE CERRADO.
  */
-export async function lanzarAlertaProactivaMadre(eventoProactivo, parametrosActivos = {}) {
+export async function lanzarAlertaProactivaMadre(eventoProactivo, parametrosActivos = {}, options = {}) {
   try {
     const rawLang = (typeof window !== 'undefined' && (window.__SEACHARTER_LANG__ || (typeof window.getActiveLanguage === 'function' ? window.getActiveLanguage() : null)))
       || (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_lang') || localStorage.getItem('rodahmar_lang')))
@@ -448,12 +543,21 @@ export async function lanzarAlertaProactivaMadre(eventoProactivo, parametrosActi
 
     // Intervención en cabecera:
     // 1. Activar pulso visual en icono de MADRE
-    // 2. Mostrar globo/aviso flotante sobrio debajo del icono
-    mostrarAvisoCabeceraMadre(voiceSummary || respuestaCompleta, respuestaCompleta);
+    // 2. Mostrar globo/aviso flotante sobrio debajo del icono (o solo badge silencioso si se especifica)
+    if (options?.skipHeaderBubble) {
+      actualizarBadgeSilenciosoMadre(1);
+    } else {
+      mostrarAvisoCabeceraMadre(voiceSummary || respuestaCompleta, respuestaCompleta);
+      actualizarBadgeSilenciosoMadre(1);
+    }
 
-    // 3. Reproducir voz en paralelo si no está silenciado
+    // 3. Reproducir voz en paralelo si no está silenciado ni bloqueado por arranque/contexto
     const isMuted = typeof window !== 'undefined' && Boolean(window.__madreIsMuted);
-    if (!isMuted && voiceSummary) {
+    const now = Date.now();
+    const isStartupGrace = (now - sessionStartedAt) < STARTUP_GRACE_MS;
+    const shouldSkipVoice = Boolean(options?.skipVoice) || (isStartupGrace && !options?.forceVoice);
+
+    if (!isMuted && voiceSummary && !shouldSkipVoice) {
       reproducirVozProactivaMadre(voiceSummary);
     }
   } catch (err) {
@@ -578,6 +682,44 @@ export function mostrarAvisoCabeceraMadre(textoBreve, respuestaCompleta) {
 }
 
 /**
+ * Actualiza el contador y pulso silencioso en la cabecera / menú sin abrir MADRE ni disparar TTS.
+ */
+export function actualizarBadgeSilenciosoMadre(count = 1) {
+  try {
+    if (typeof document === 'undefined') return;
+
+    const glowEl = document.getElementById('madre-topbar-glow');
+    if (glowEl) {
+      glowEl.style.display = 'block';
+    }
+    const imgEl = document.getElementById('madre-topbar-img');
+    if (imgEl) {
+      imgEl.classList.remove('grayscale', 'opacity-70');
+      imgEl.classList.add('scale-105');
+    }
+
+    const madreBtn = document.getElementById('madre-topbar-button');
+    if (madreBtn) {
+      let badge = document.getElementById('madre-topbar-badge');
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.id = 'madre-topbar-badge';
+        badge.className = 'madre-topbar-badge absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-cyan-500 text-slate-950 text-[10px] font-black rounded-full flex items-center justify-center shadow-md pointer-events-none z-20';
+        madreBtn.appendChild(badge);
+      }
+      if (badge) {
+        badge.textContent = String(count > 9 ? '9+' : count);
+        badge.style.display = 'flex';
+      }
+    }
+
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('seacharter:madre-badge-updated', { detail: { count } }));
+    }
+  } catch (_) {}
+}
+
+/**
  * Oculta el globo flotante y apaga el pulso visual del icono de MADRE.
  */
 export function ocultarAvisoCabeceraMadre() {
@@ -602,6 +744,10 @@ export function ocultarAvisoCabeceraMadre() {
     if (imgEl) {
       imgEl.classList.remove('scale-105');
       imgEl.classList.add('grayscale', 'opacity-70');
+    }
+    const badgeEl = document.getElementById('madre-topbar-badge');
+    if (badgeEl) {
+      badgeEl.style.display = 'none';
     }
   } catch (_) {}
 }
@@ -852,11 +998,30 @@ export function seleccionarEventoGanadorMadre(events = []) {
   if (!Array.isArray(events) || events.length === 0) return null;
 
   cargarNotifiedEventIds();
+  cargarAnnouncedPdaIds();
 
-  // 1. Filtrar eventos ya notificados
+  // 1. Filtrar eventos ya notificados y validar timestamps para PDAs
   const nuevos = events.filter((e) => {
     const id = e?.id || e?.eventId;
-    return id && !notifiedEventIds.has(String(id));
+    if (!id) return false;
+    const strId = String(id);
+    if (notifiedEventIds.has(strId) || announcedPdaIds.has(strId)) return false;
+
+    const tipo = String(e?.tipo || e?.type || e?.eventType || '').toLowerCase();
+    if (tipo.includes('pda')) {
+      const pdaId = e?.payload?.pda_id || e?.payload?.pdaId || e?.payload?.id;
+      if (pdaId && (announcedPdaIds.has(String(pdaId)) || notifiedEventIds.has(String(pdaId)))) {
+        return false;
+      }
+      const tsRaw = e?.timestamp || e?.created_at || e?.responded_at || e?.updated_at || e?.payload?.submitted_at || e?.payload?.at;
+      const ts = tsRaw ? new Date(tsRaw).getTime() : 0;
+      if (ts > 0 && ts < (sessionStartedAt - 60000)) {
+        registrarEventoNotificado(strId);
+        if (pdaId) registrarPdaAnunciada(pdaId);
+        return false;
+      }
+    }
+    return true;
   });
 
   if (nuevos.length === 0) return null;
@@ -936,6 +1101,10 @@ export function seleccionarEventoGanadorMadre(events = []) {
     const id = ev.id || ev.eventId;
     if (id) {
       registrarEventoNotificado(id);
+    }
+    const pdaId = ev.payload?.pda_id || ev.payload?.pdaId || ev.payload?.id;
+    if (pdaId) {
+      registrarPdaAnunciada(pdaId);
     }
   }
 
@@ -1160,10 +1329,233 @@ export function evaluarPublicacionCargaSinMandato(params = {}) {
   }
 }
 
+function extractBackendPdasHelper(f) {
+  if (f?.pdaInfo) return f.pdaInfo;
+  let timelineEvents = [];
+  try {
+    timelineEvents = Array.isArray(f?.timeline_events_json)
+      ? f.timeline_events_json
+      : (typeof f?.timeline_events_json === 'string' ? JSON.parse(f?.timeline_events_json || '[]') : []);
+  } catch (_) {}
+  const pdas = timelineEvents.filter((ev) => ev && (ev.type === 'PDA_QUOTE_SUBMITTED' || ev.event_type === 'PDA_QUOTE_SUBMITTED'));
+  let latestPdaTs = 0;
+  let latestAmount = 0;
+  let latestPda = null;
+  for (const p of pdas) {
+    const ts = new Date(p.submitted_at || p.at || p.created_at || p.responded_at || 0).getTime();
+    if (ts > latestPdaTs) {
+      latestPdaTs = ts;
+      latestAmount = Number(p.total_pda_usd || p.amount || p.amount_usd || 0);
+      latestPda = p;
+    }
+  }
+  return { pdas, count: pdas.length, latestPdaTs, latestAmount, latestPda };
+}
+
+/**
+ * MOTOR PROACTIVO DE PDAS DE BROKER DESK CON BASELINE SILENCIOSO
+ * Aplica las 4 reglas estrictas de gobernanza:
+ * 1. Primera sincronización silenciosa (baseline de arranque)
+ * 2. Solo notificar eventos realmente nuevos post-login (> sessionStartedAt - 60s)
+ * 3. Bloqueo de auto-apertura y voz en login / fuera de contexto
+ * 4. Deduplicación persistente en localStorage (seacharter_madre_announced_pda_ids_v1)
+ */
+export function evaluarYNotificarPdasBroker({
+  fixtures = [],
+  pdasByFixture = {},
+  effectiveUserId = '',
+  currentFixtureId = null,
+  currentFixtureRef = '',
+  isBrokerDeskOpen = null
+} = {}) {
+  try {
+    cargarAnnouncedPdaIds();
+    cargarNotifiedEventIds();
+
+    const isInitial = isInitialHydration || !hasCompletedInitialSync;
+
+    // 1. PRIMERA SINCRONIZACIÓN SILENCIOSA (BASELINE DE ARRANQUE)
+    if (isInitial) {
+      let baselineCount = 0;
+      for (const f of fixtures) {
+        if (!f || !f.id) continue;
+        const pdaInfo = pdasByFixture?.[String(f.id)] || f.pdaInfo || extractBackendPdasHelper(f);
+        if (!pdaInfo || !Array.isArray(pdaInfo.pdas)) continue;
+
+        for (const p of pdaInfo.pdas) {
+          const uid = getPdaQuoteUniqueId(p, f.id);
+          const pdaKey = `pda_quote_${f.id}_${p.invite_id || p.id || p.submitted_at || p.at || uid}`;
+          registrarPdaAnunciada(uid);
+          registrarPdaAnunciada(pdaKey);
+          if (p.id) registrarPdaAnunciada(p.id);
+          if (p.invite_id) registrarPdaAnunciada(p.invite_id);
+          if (p.inviteId) registrarPdaAnunciada(p.inviteId);
+          baselineCount++;
+        }
+
+        if (pdaInfo.latestPda) {
+          const latestUid = getPdaQuoteUniqueId(pdaInfo.latestPda, f.id);
+          const latestKey = `pda_quote_${f.id}_${pdaInfo.latestPda.invite_id || pdaInfo.latestPda.id || pdaInfo.latestPda.submitted_at || pdaInfo.latestPda.at || pdaInfo.latestPdaTs || latestUid}`;
+          registrarPdaAnunciada(latestUid);
+          registrarPdaAnunciada(latestKey);
+        }
+      }
+
+      setInitialHydrationCompleted();
+      return {
+        isInitialHydration: true,
+        baselineAbsorbed: baselineCount,
+        alertsEmitted: 0
+      };
+    }
+
+    // 2. SOLO NOTIFICAR EVENTOS REALMENTE NUEVOS POST-LOGIN
+    const now = Date.now();
+    const minAllowedTs = sessionStartedAt - 60000; // Margen máximo de 60 segundos
+    const candidateAlerts = [];
+
+    for (const f of fixtures) {
+      if (!f || !f.id) continue;
+      const pdaInfo = pdasByFixture?.[String(f.id)] || f.pdaInfo || extractBackendPdasHelper(f);
+      if (!pdaInfo || pdaInfo.count === 0 || !pdaInfo.latestPda) continue;
+
+      const latest = pdaInfo.latestPda;
+      const uid = getPdaQuoteUniqueId(latest, f.id);
+      const pdaKey = `pda_quote_${f.id}_${latest.invite_id || latest.id || latest.submitted_at || latest.at || pdaInfo.latestPdaTs || uid}`;
+
+      // Condición (b): El ID de la PDA/respuesta NO existe en el conjunto persistido
+      const yaAnunciada = esPdaYaAnunciada(uid) || esPdaYaAnunciada(pdaKey) || notifiedEventIds.has(pdaKey) ||
+        (latest.id && esPdaYaAnunciada(latest.id)) || (latest.invite_id && esPdaYaAnunciada(latest.invite_id));
+
+      if (yaAnunciada) continue;
+
+      // Condición (c): La fecha de recepción/respuesta es posterior al inicio de la sesión actual
+      const dateRaw = latest.responded_at || latest.updated_at || latest.created_at || latest.submitted_at || latest.at;
+      const pdaTs = dateRaw ? new Date(dateRaw).getTime() : (Number(pdaInfo.latestPdaTs) || 0);
+
+      const isPostLogin = Number.isFinite(pdaTs) && pdaTs > 0 && pdaTs >= minAllowedTs;
+      if (!isPostLogin) {
+        // Registro histórico antiguo de horas o días atrás -> absorber en silencio
+        registrarPdaAnunciada(uid);
+        registrarPdaAnunciada(pdaKey);
+        if (latest.id) registrarPdaAnunciada(latest.id);
+        if (latest.invite_id) registrarPdaAnunciada(latest.invite_id);
+        continue;
+      }
+
+      // Cumple simultáneamente las 3 condiciones: persistir inmediatamente su ID en localStorage
+      registrarPdaAnunciada(uid);
+      registrarPdaAnunciada(pdaKey);
+      if (latest.id) registrarPdaAnunciada(latest.id);
+      if (latest.invite_id) registrarPdaAnunciada(latest.invite_id);
+
+      candidateAlerts.push({
+        fixture: f,
+        pdaInfo,
+        pdaKey,
+        pdaTs
+      });
+    }
+
+    if (candidateAlerts.length === 0) {
+      return { alertsEmitted: 0 };
+    }
+
+    // 3. BLOQUEO DE AUTO-APERTURA Y VOZ EN LOGIN / FUERA DE CONTEXTO
+    const isStartupGrace = (now - sessionStartedAt) < STARTUP_GRACE_MS;
+    const checkBrokerOpen = () => {
+      if (isBrokerDeskOpen !== null && isBrokerDeskOpen !== undefined) return Boolean(isBrokerDeskOpen);
+      if (typeof window !== 'undefined') {
+        const mode = typeof window.getGlobalViewMode === 'function' ? window.getGlobalViewMode() : window.globalViewMode;
+        if (mode === 'BRK' || mode === 'broker') return true;
+      }
+      if (typeof document !== 'undefined') {
+        if (document.getElementById('broker-desk-root')) return true;
+      }
+      return false;
+    };
+    const brokerOpen = checkBrokerOpen();
+
+    let emitted = 0;
+    for (const cand of candidateAlerts) {
+      const { fixture, pdaInfo } = cand;
+      const isViewingFixture = Boolean(
+        (currentFixtureId && String(currentFixtureId) === String(fixture.id)) ||
+        (currentFixtureRef && String(currentFixtureRef) === String(fixture.reference))
+      );
+
+      const allowVoice = !isStartupGrace && (isViewingFixture || brokerOpen);
+      const alertType = pdaInfo.count >= 2 ? 'comparativa_pdas' : 'pda_recibida';
+
+      const alertPayload = {
+        fixtureId: fixture.id,
+        expedienteRef: fixture.reference || fixture.quick_ref || fixture.contract_reference || '',
+        pdas: pdaInfo.pdas,
+        total_pda_usd: pdaInfo.latestAmount,
+        port: pdaInfo.latestPda?.port || fixture.load_port,
+        port_role: pdaInfo.latestPda?.port_role || 'POL',
+        agency_name: pdaInfo.latestPda?.agency_name,
+        comparativa: {
+          pdas: pdaInfo.pdas,
+          count: pdaInfo.count,
+        },
+      };
+
+      if (!allowVoice) {
+        actualizarBadgeSilenciosoMadre(1);
+        lanzarAlertaProactivaMadre(alertType, alertPayload, {
+          skipVoice: true,
+          skipDrawer: true,
+          skipHeaderBubble: !isViewingFixture && !brokerOpen
+        }).catch(() => {});
+      } else {
+        lanzarAlertaProactivaMadre(alertType, alertPayload, {
+          skipVoice: false,
+          skipDrawer: true
+        }).catch(() => {});
+      }
+      emitted++;
+    }
+
+    return { alertsEmitted: emitted };
+  } catch (_) {
+    return { alertsEmitted: 0 };
+  }
+}
+
+export function registrarBaselinePdasSilenciosas(fixtures = [], pdasByFixture = {}) {
+  return evaluarYNotificarPdasBroker({ fixtures, pdasByFixture });
+}
+
 export function resetRadarForTests() {
   detenerRadarComercialMadre({ resetSince: true });
   notifiedEventIds.clear();
+  announcedPdaIds.clear();
+  isInitialHydration = true;
+  hasCompletedInitialSync = false;
+  sessionStartedAt = Date.now();
   try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem('madre_notified_event_ids');
+    }
+  } catch (_) {}
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(ANNOUNCED_PDA_IDS_STORAGE_KEY);
+    }
+  } catch (_) {}
+}
+
+export function resetSessionAndHydrationForTests(newSessionStartedAt = Date.now()) {
+  sessionStartedAt = Number(newSessionStartedAt) || Date.now();
+  isInitialHydration = true;
+  hasCompletedInitialSync = false;
+  announcedPdaIds.clear();
+  notifiedEventIds.clear();
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(ANNOUNCED_PDA_IDS_STORAGE_KEY);
+    }
     if (typeof sessionStorage !== 'undefined') {
       sessionStorage.removeItem('madre_notified_event_ids');
     }
@@ -1192,7 +1584,32 @@ if (typeof window !== 'undefined') {
   window.obtenerCargoIdsActivos = obtenerCargoIdsActivos;
   window.resetRadarForTests = resetRadarForTests;
   window.resetMandateCooldownForTests = resetMandateCooldownForTests;
+  window.resetSessionAndHydrationForTests = resetSessionAndHydrationForTests;
+  window.evaluarYNotificarPdasBroker = evaluarYNotificarPdasBroker;
+  window.registrarBaselinePdasSilenciosas = registrarBaselinePdasSilenciosas;
+  window.cargarAnnouncedPdaIds = cargarAnnouncedPdaIds;
+  window.registrarPdaAnunciada = registrarPdaAnunciada;
+  window.esPdaYaAnunciada = esPdaYaAnunciada;
+  window.getPdaQuoteUniqueId = getPdaQuoteUniqueId;
+  window.getSessionStartedAt = getSessionStartedAt;
+  window.setSessionStartedAt = setSessionStartedAt;
+  window.getInitialHydrationState = getInitialHydrationState;
+  window.setInitialHydrationCompleted = setInitialHydrationCompleted;
+  window.actualizarBadgeSilenciosoMadre = actualizarBadgeSilenciosoMadre;
+  window.ANNOUNCED_PDA_IDS_STORAGE_KEY = ANNOUNCED_PDA_IDS_STORAGE_KEY;
+  window.announcedPdaIds = announcedPdaIds;
   window.__notifiedMadreEventIds = notifiedEventIds;
+}
+
+// Sincronización reactiva con login / logout
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  try {
+    window.addEventListener('seacharter:auth-changed', () => {
+      sessionStartedAt = Date.now();
+      isInitialHydration = true;
+      hasCompletedInitialSync = false;
+    });
+  } catch (_) {}
 }
 
 // Auto-inicio en navegador respetando visibilityState y desbloqueo de audio en primer clic
