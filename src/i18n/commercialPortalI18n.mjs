@@ -124,6 +124,8 @@ export const COMMERCIAL_PORTAL_TRANSLATIONS = {
   "TCE Proyectado": "Projected TCE",
   "Plancha Laytime": "Laytime Allowance",
   "Ver Resultado Completo": "View Full Result",
+  "Ver Resultado y Ofertar": "View Result & Quote",
+  "Ver Resultado de Estimación": "View Estimation Result",
   "Modo Técnico ➔": "Technical Mode ➔",
   "Ver Informe Vetting": "View Vetting Report",
   "Bloquear cargador": "Block charterer",

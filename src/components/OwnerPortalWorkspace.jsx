@@ -2776,7 +2776,7 @@ export function OwnerPortalWorkspace() {
     }
   }, [isChartererBlocked, authRequired]);
 
-  // Sondeo silencioso ligero cada 25 segundos solo con pestaña visible, autenticado y en portal armador
+  // Sondeo silencioso ligero cada 45 segundos solo con pestaña visible, autenticado y en portal armador
   useEffect(() => {
     const pollInterval = setInterval(() => {
       const isUnauthLocked = typeof document !== 'undefined' && document.body?.classList?.contains('seacharter-unauth-locked');
@@ -2787,7 +2787,7 @@ export function OwnerPortalWorkspace() {
       if (!isUnauthLocked && isVisible && isOwnerViewActive && !authBlockedRef.current && !authRequired) {
         reloadInquiriesSilently();
       }
-    }, 25000);
+    }, 45000);
 
     return () => {
       clearInterval(pollInterval);
@@ -8151,15 +8151,21 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                   <div className="flex items-center gap-1.5">
                                     <button
                                       type="button"
+                                      data-solid-action="true"
                                       onClick={() => setActiveEstimationModal(inquiryEstimations[inq.id])}
-                                      className="flex-1 py-1.5 px-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg text-[11px] transition cursor-pointer shadow-2xs whitespace-nowrap text-center"
+                                      style={{ backgroundColor: '#059669', color: '#ffffff', borderColor: '#047857' }}
+                                      className="flex-1 py-2 px-3 sc-btn-solid-emerald bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-[11px] transition cursor-pointer shadow-xs whitespace-nowrap text-center flex items-center justify-center gap-1.5 border border-emerald-700"
+                                      title={tPortal(isFixed ? 'Ver Resultado de Estimación' : 'Ver Resultado y Ofertar', lang)}
                                     >
-                                      <span className="text-white font-semibold">{tPortal('Ver Resultado Completo', lang)}</span>
+                                      <span style={{ color: '#ffffff' }} className="text-white font-bold flex items-center gap-1.5">
+                                        <span>📋</span>
+                                        <span>{tPortal(isFixed ? 'Ver Resultado de Estimación' : 'Ver Resultado y Ofertar', lang)}</span>
+                                      </span>
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => handleOpenInCalculator(inq)}
-                                      className="py-1.5 px-2.5 bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg text-[11px] font-semibold transition cursor-pointer whitespace-nowrap"
+                                      className="py-2 px-2.5 bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-lg text-[11px] font-semibold transition cursor-pointer whitespace-nowrap shadow-2xs"
                                       title="Abrir en Calculadora Técnica (Modo Técnico)"
                                     >
                                       {tPortal('Modo Técnico ➔', lang)}
@@ -8175,9 +8181,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                     type="button"
                                     disabled={calculatingInquiryId === inq.id || inq.vettingSnapshot?.sanctionsStatus === 'BLOCKED'}
                                     onClick={() => handleCalculateWithCerebro(inq)}
-                                    style={isFixed ? undefined : { backgroundColor: '#4f46e5', color: '#ffffff', borderColor: '#4f46e5' }}
-                                    className={`w-full px-3 py-2.5 text-xs rounded-xl whitespace-nowrap font-bold transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
-                                      isFixed
+                                    style={isFixed || inquiryEstimations[inq.id] ? undefined : { backgroundColor: '#4f46e5', color: '#ffffff', borderColor: '#4f46e5' }}
+                                    className={`w-full px-3 py-2 text-xs rounded-xl whitespace-nowrap font-bold transition flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                                      isFixed || inquiryEstimations[inq.id]
                                         ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300'
                                         : '!bg-indigo-600 hover:!bg-indigo-700 !text-white'
                                     }`}

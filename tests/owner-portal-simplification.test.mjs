@@ -169,6 +169,28 @@ test('2. Acordeón isOwnerChecklistExpanded, 3 pestañas clicables con alto cont
     /Marcar todo como leído/,
     'El botón debe tener el texto Marcar todo como leído'
   );
+
+  // E. Botón destacado "Ver Resultado y Ofertar" con data-solid-action="true" y estilo esmeralda
+  assert.match(
+    ownerWorkspaceSource,
+    /Ver Resultado y Ofertar/,
+    'Debe existir el botón Ver Resultado y Ofertar'
+  );
+  assert.match(
+    ownerWorkspaceSource,
+    /data-solid-action="true"[\s\S]*?Ver Resultado y Ofertar/,
+    'El botón Ver Resultado y Ofertar debe tener data-solid-action="true"'
+  );
+  assert.match(
+    ownerWorkspaceSource,
+    /backgroundColor:\s*['"]#059669['"]/,
+    'El botón Ver Resultado y Ofertar debe tener fondo esmeralda sólido #059669'
+  );
+  assert.match(
+    ownerWorkspaceSource,
+    /borderColor:\s*['"]#047857['"]/,
+    'El botón Ver Resultado y Ofertar debe tener borde #047857'
+  );
 });
 
 test('3. Expedientes FIXED: Contacto desbloqueado sin textos contradictorios, badge cabecera, mandato único y reflejo en Estimador & Viajes', () => {

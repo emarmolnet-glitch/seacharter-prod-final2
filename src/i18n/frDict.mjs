@@ -1814,6 +1814,8 @@ export const FR_DICT = {
   "Ver Mandato": "Voir Mandat",
   "Ver Reporte Ejecutivo del Viaje": "Voir le rapport de voyage exécutif",
   "Ver Resultado Completo": "Voir le résultat complet",
+  "Ver Resultado y Ofertar": "Voir le résultat et faire une offre",
+  "Ver Resultado de Estimación": "Voir le résultat de l'estimation",
   "Ver ahora": "Voir maintenant",
   "Ver alternativas de cotización": "Voir les alternatives de tarification",
   "Ver detalles de compra": "Afficher les détails de l'achat",

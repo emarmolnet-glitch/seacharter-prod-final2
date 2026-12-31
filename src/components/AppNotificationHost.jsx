@@ -179,6 +179,8 @@ export default function AppNotificationHost() {
     <div
       id="seacharter-modal-overlay"
       data-modal-backdrop="true"
+      data-plan-gate-exempt="true"
+      data-allow-charterer-60="true"
       className="sc-modal-backdrop fixed inset-0 z-[10000] bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
@@ -195,6 +197,8 @@ export default function AppNotificationHost() {
     >
       <div
         id="seacharter-modal-card"
+        data-plan-gate-exempt="true"
+        data-allow-charterer-60="true"
         className={`bg-white border border-slate-200 border-t-4 rounded-2xl shadow-2xl max-w-lg w-full p-6 text-slate-900 space-y-5 ${config.borderTop}`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -227,6 +231,8 @@ export default function AppNotificationHost() {
               <button
                 type="button"
                 id="btn-confirm-modal-cancel"
+                data-plan-gate-exempt="true"
+                data-allow-charterer-60="true"
                 onClick={handleCancelar}
                 className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 text-xs font-semibold cursor-pointer transition-colors"
               >
@@ -236,6 +242,8 @@ export default function AppNotificationHost() {
                 type="button"
                 id="btn-confirm-modal-confirm"
                 data-solid-action="true"
+                data-plan-gate-exempt="true"
+                data-allow-charterer-60="true"
                 onClick={handleConfirmar}
                 style={{
                   color: '#ffffff',
@@ -257,6 +265,8 @@ export default function AppNotificationHost() {
               type="button"
               id="btn-modal-accept"
               data-solid-action="true"
+              data-plan-gate-exempt="true"
+              data-allow-charterer-60="true"
               onClick={handleAceptar}
               style={{
                 color: '#ffffff'
@@ -280,6 +290,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!rootEl) {
       rootEl = document.createElement('div');
       rootEl.id = 'seacharter-notification-host-root';
+      rootEl.setAttribute('data-plan-gate-exempt', 'true');
+      rootEl.setAttribute('data-allow-charterer-60', 'true');
       document.body.appendChild(rootEl);
     }
     import('react-dom/client')

@@ -2,13 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-test('1. OwnerPortalWorkspace: Botón "Ver Resultado Completo" tiene alto contraste con fondo sólido índigo y texto blanco', () => {
+test('1. OwnerPortalWorkspace: Botón "Ver Resultado y Ofertar" tiene alto contraste con fondo sólido esmeralda y texto blanco', () => {
   const workspaceSource = readFileSync(new URL('../src/components/OwnerPortalWorkspace.jsx', import.meta.url), 'utf8');
 
-  // Must not have white-on-white text or missing background
+  // Must have solid background and white text
   assert.ok(
-    workspaceSource.includes("bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"),
-    'El botón "Ver Resultado Completo" debe tener clases de alto contraste "bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"'
+    workspaceSource.includes("Ver Resultado y Ofertar"),
+    'Debe existir el botón "Ver Resultado y Ofertar"'
+  );
+  assert.ok(
+    workspaceSource.includes("data-solid-action=\"true\""),
+    'El botón "Ver Resultado y Ofertar" debe incluir data-solid-action="true"'
+  );
+  assert.ok(
+    workspaceSource.includes("style={{ backgroundColor: '#059669', color: '#ffffff', borderColor: '#047857' }}"),
+    'El botón "Ver Resultado y Ofertar" debe tener alto contraste con fondo esmeralda sólido #059669'
   );
   assert.ok(
     !workspaceSource.includes('bg-white !text-white'),

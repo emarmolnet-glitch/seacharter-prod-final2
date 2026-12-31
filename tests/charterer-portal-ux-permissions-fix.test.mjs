@@ -109,62 +109,66 @@ test('1. Configuración de Empresa y elementos corporativos quedan excluidos de 
 });
 
 // ---------------------------------------------------------------------------
-// TEST 2: El banner de prueba gratuita usa clases de texto claro de alto contraste
+// TEST 2: El banner de prueba gratuita usa estilos explícitos de alto contraste
 // ---------------------------------------------------------------------------
-test('2. El banner de prueba gratuita usa clases de texto claro de alto contraste (no texto oscuro sobre fondo oscuro)', () => {
+test('2. El banner de prueba gratuita usa estilos explícitos de alto contraste (fondo claro #fffbeb, píldora #b45309 y texto #0f172a)', () => {
   const bannerFnStart = indexHtml.indexOf('function updateChartererTrialBanner() {');
   const bannerFnEnd = indexHtml.indexOf('window.updateChartererTrialBanner = updateChartererTrialBanner;', bannerFnStart);
   assert.ok(bannerFnStart > 0 && bannerFnEnd > bannerFnStart, 'updateChartererTrialBanner debe estar definido en index.html');
   const bannerFnCode = indexHtml.slice(bannerFnStart, bannerFnEnd);
 
-  // 2.1 Debe contener clases de alto contraste para el texto principal y los días restantes
+  // 2.1 Contenedor del banner: fondo claro definido con borde y color explícito
   assert.match(
     bannerFnCode,
-    /text-amber-200/,
-    'El banner activo debe usar text-amber-200 para el texto principal'
+    /background-color:\s*#fffbeb/,
+    'El banner activo debe definir background-color: #fffbeb'
   );
   assert.match(
     bannerFnCode,
-    /text-amber-300\s+font-bold/,
-    'El banner activo debe destacar los días restantes con text-amber-300 font-bold'
+    /border-bottom:\s*1px\s+solid\s+#fde68a/,
+    'El banner activo debe definir border-bottom: 1px solid #fde68a'
   );
   assert.match(
     bannerFnCode,
-    /text-slate-200/,
-    'El subtítulo del banner debe usar text-slate-200 para máxima legibilidad'
+    /color:\s*#0f172a/,
+    'El banner activo debe definir color: #0f172a'
   );
 
-  // 2.2 NUNCA debe usar clases oscuras ilegibles sobre fondo marino oscuro en el banner
-  assert.doesNotMatch(
+  // 2.2 Contador de días: píldora de alto contraste con data-solid-action="true"
+  assert.match(
     bannerFnCode,
-    /text-amber-950/,
-    'El banner activo no debe tener texto oscuro text-amber-950'
+    /<span\s+data-solid-action="true"[^>]*background-color:\s*#b45309[^>]*color:\s*#ffffff/,
+    'El contador de días debe ser una píldora con data-solid-action="true", background-color: #b45309 y color: #ffffff'
   );
-  assert.doesNotMatch(
+  assert.match(
     bannerFnCode,
-    /text-slate-800/,
-    'El banner activo no debe tener texto oscuro text-slate-800'
-  );
-  assert.doesNotMatch(
-    bannerFnCode,
-    /text-rose-950/,
-    'El banner expirado no debe tener texto oscuro text-rose-950'
-  );
-  assert.doesNotMatch(
-    bannerFnCode,
-    /text-rose-900/,
-    'El banner expirado no debe tener texto oscuro text-rose-900'
+    /border-radius:\s*9999px/,
+    'La píldora del contador debe tener border-radius: 9999px'
   );
 
-  // 2.3 Interpolación intacta de daysRemaining sin barra invertida escapada
+  // 2.3 Texto secundario con color explícito #475569
+  assert.match(
+    bannerFnCode,
+    /color:\s*#475569/,
+    'El texto secundario debe tener color explícito #475569'
+  );
+
+  // 2.4 Interpolación intacta de daysRemaining y trialDaysTotal sin barra invertida escapada
   assert.ok(
-    bannerFnCode.includes('${daysRemaining} de 15 días'),
-    'bannerFnCode debe contener ${daysRemaining} de 15 días'
+    bannerFnCode.includes('${daysRemaining} de ${trialDaysTotal} días') || bannerFnCode.includes('${daysRemaining} de 15 días'),
+    'bannerFnCode debe contener ${daysRemaining} de ${trialDaysTotal} días'
   );
   assert.equal(
     bannerFnCode.includes('\\${daysRemaining}'),
     false,
     'bannerFnCode NUNCA debe contener \\${daysRemaining} escapado'
+  );
+
+  // 2.5 Fallback numérico real
+  assert.match(
+    bannerFnCode,
+    /Number\.isFinite\(daysRemaining\)/,
+    'Debe verificar Number.isFinite(daysRemaining) para garantizar un valor numérico real'
   );
 });
 

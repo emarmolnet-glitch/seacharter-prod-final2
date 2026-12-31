@@ -40791,23 +40791,30 @@ function createRouteAnchorElement(type) {
                     return;
                 }
 
+                const rawTrialDays = sessionStorage.getItem('seacharter_trial_days') || localStorage.getItem('seacharter_trial_days') || '';
+                const parsedTrialDays = parseInt(rawTrialDays, 10);
+                const trialDaysTotal = (Number.isFinite(parsedTrialDays) && parsedTrialDays > 0) ? parsedTrialDays : 15;
+
                 const trialEndsRaw = sessionStorage.getItem('seacharter_trial_ends_at') || localStorage.getItem('seacharter_trial_ends_at') || '';
-                let daysRemaining = 15;
+                let daysRemaining = trialDaysTotal;
                 if (trialEndsRaw) {
                     const endMs = new Date(trialEndsRaw).getTime();
                     if (!isNaN(endMs)) {
                         daysRemaining = Math.max(0, Math.ceil((endMs - Date.now()) / (1000 * 60 * 60 * 24)));
                     }
                 }
+                if (!Number.isFinite(daysRemaining) || isNaN(daysRemaining)) {
+                    daysRemaining = trialDaysTotal;
+                }
 
                 if (daysRemaining > 0) {
                     banner.innerHTML = `
-                        <div class="w-full bg-gradient-to-r from-slate-900/95 via-blue-950/90 to-slate-900/95 border-b border-amber-400/40 px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs text-white shadow-2xs">
+                        <div class="w-full px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs shadow-2xs" style="background-color: #fffbeb !important; border-bottom: 1px solid #fde68a !important; color: #0f172a !important;">
                             <div class="flex items-center gap-2.5 min-w-0">
-                                <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-500 text-white font-bold text-xs shrink-0 shadow-xs">⏱️</span>
-                                <div class="leading-tight">
-                                    <span class="font-extrabold text-amber-200">Prueba gratuita: te quedan <span class="underline decoration-amber-400 decoration-2 font-black text-amber-300 font-bold">${daysRemaining} de 15 días</span> en Modo Cargador 60 €</span>
-                                    <span class="text-[11px] text-slate-200 block sm:inline sm:ml-2">Activa tu pago antes del vencimiento para continuar en Modo Cargador 60 € o pasar a Modo Cargador PRO.</span>
+                                <span class="inline-flex items-center justify-center w-6 h-6 rounded-full font-bold text-xs shrink-0 shadow-xs" style="background-color: #f59e0b !important; color: #ffffff !important;">⏱️</span>
+                                <div class="leading-tight" style="color: #0f172a !important;">
+                                    <span class="font-extrabold" style="color: #0f172a !important;">Prueba gratuita: te quedan <span data-solid-action="true" class="inline-block" style="background-color: #b45309 !important; color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; padding: 2px 8px !important; border-radius: 9999px !important; font-weight: 800 !important; text-decoration: none !important;"><span style="color: #ffffff !important; -webkit-text-fill-color: #ffffff !important;">${daysRemaining} de 15 días</span></span> en Modo Cargador 60 €</span>
+                                    <span class="text-[11px] block sm:inline sm:ml-2" style="color: #475569 !important;">Activa tu pago antes del vencimiento para continuar en Modo Cargador 60 € o pasar a Modo Cargador PRO.</span>
                                 </div>
                             </div>
                             <div class="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
@@ -40815,25 +40822,26 @@ function createRouteAnchorElement(type) {
                                     type="button"
                                     data-solid-action="true"
                                     data-allow-charterer-60="true"
+                                    data-plan-gate-exempt="true"
                                     onclick="window.openPlanUpgradeModal ? window.openPlanUpgradeModal('Suscripción Modo Cargador') : window.dispatchEvent(new CustomEvent('shipper:plan-upgrade-required', { detail: { moduleLabel: 'Suscripción Modo Cargador' } }))"
                                     style="background-color: #4f46e5 !important; background-image: none !important; color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; font-weight: 700 !important; border: 1px solid #4338ca !important; border-radius: 0.5rem !important; padding: 0.35rem 0.75rem !important; cursor: pointer !important; font-size: 0.75rem !important; text-shadow: none !important;"
                                     class="sc-btn-solid-blue px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs cursor-pointer transition-colors flex items-center gap-1.5 shrink-0"
                                     title="Activar Suscripción"
                                 >
-                                    <span>Activar Modo Cargador (60€ o PRO)</span>
-                                    <span>→</span>
+                                    <span style="color: #ffffff !important; -webkit-text-fill-color: #ffffff !important;">Activar Modo Cargador (60€ o PRO)</span>
+                                    <span style="color: #ffffff !important; -webkit-text-fill-color: #ffffff !important;">→</span>
                                 </button>
                             </div>
                         </div>
                     `;
                 } else {
                     banner.innerHTML = `
-                        <div class="w-full bg-gradient-to-r from-rose-950/95 via-slate-900/90 to-rose-950/95 border-b border-rose-500/50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs text-white shadow-sm">
+                        <div class="w-full px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs shadow-sm" style="background-color: #fff1f2 !important; border-bottom: 1px solid #fecdd3 !important; color: #881337 !important;">
                             <div class="flex items-center gap-2.5 min-w-0">
-                                <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-rose-600 text-white font-bold text-xs shrink-0 shadow-xs">⚠️</span>
-                                <div class="leading-tight">
-                                    <span class="font-extrabold text-rose-200">Periodo de prueba de 15 días finalizado.</span>
-                                    <span class="text-[11px] text-slate-200 block sm:inline sm:ml-2">Tu acceso en prueba ha concluido. Para continuar operando y emitiendo órdenes, contrata <strong class="text-white">Modo Cargador 60 €</strong> o actualiza a <strong class="text-white">Modo Cargador PRO</strong>.</span>
+                                <span class="inline-flex items-center justify-center w-6 h-6 rounded-full font-bold text-xs shrink-0 shadow-xs" style="background-color: #e11d48 !important; color: #ffffff !important;">⚠️</span>
+                                <div class="leading-tight" style="color: #881337 !important;">
+                                    <span class="font-extrabold" style="color: #9f1239 !important;">Periodo de prueba de ${trialDaysTotal} días finalizado.</span>
+                                    <span class="text-[11px] block sm:inline sm:ml-2" style="color: #4c0519 !important;">Tu acceso en prueba ha concluido. Para continuar operando y emitiendo órdenes, contrata <strong style="color: #111827 !important;">Modo Cargador 60 €</strong> o actualiza a <strong style="color: #111827 !important;">Modo Cargador PRO</strong>.</span>
                                 </div>
                             </div>
                             <div class="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
@@ -40841,13 +40849,14 @@ function createRouteAnchorElement(type) {
                                     type="button"
                                     data-solid-action="true"
                                     data-allow-charterer-60="true"
+                                    data-plan-gate-exempt="true"
                                     onclick="window.openPlanUpgradeModal ? window.openPlanUpgradeModal('Suscripción Modo Cargador') : window.dispatchEvent(new CustomEvent('shipper:plan-upgrade-required', { detail: { moduleLabel: 'Suscripción Modo Cargador' } }))"
                                     style="background-color: #e11d48 !important; background-image: none !important; color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; font-weight: 700 !important; border: 1px solid #be123c !important; border-radius: 0.5rem !important; padding: 0.35rem 0.75rem !important; cursor: pointer !important; font-size: 0.75rem !important; text-shadow: none !important;"
                                     class="sc-btn-solid-blue px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-xs cursor-pointer transition-colors flex items-center gap-1.5 shrink-0"
                                     title="Contratar Modo Cargador"
                                 >
-                                    <span>Contratar Modo Cargador (60€ o PRO)</span>
-                                    <span>→</span>
+                                    <span style="color: #ffffff !important; -webkit-text-fill-color: #ffffff !important;">Contratar Modo Cargador (60€ o PRO)</span>
+                                    <span style="color: #ffffff !important; -webkit-text-fill-color: #ffffff !important;">→</span>
                                 </button>
                             </div>
                         </div>
@@ -40877,8 +40886,32 @@ function createRouteAnchorElement(type) {
 
                 // CASO A: Plan 60 €
                 if (isMode60) {
-                    // Permitir interacciones dentro del portal cargador, modal de upgrade, configuración de empresa o elementos marcados
-                    if (e.target.closest('#view-shipper') || e.target.closest('#plan-upgrade-modal-root') || e.target.closest('#databridge-charterer-pro-modal') || e.target.closest('#company-settings') || e.target.closest('#company-settings-open') || e.target.closest('[data-allow-charterer-60]')) {
+                    // Permitir interacciones dentro del portal cargador, modal de upgrade, configuración de empresa o elementos exentos
+                    // EXCLUSIÓN EXPLÍCITA DE DIÁLOGOS Y MODALES:
+                    // 1. maritimeConfirm / maritimeAlert y AppNotificationHost (#seacharter-notification-host-root, #seacharter-modal-overlay, #seacharter-modal-card)
+                    // 2. Elementos con data-plan-gate-exempt="true" o data-allow-charterer-60="true"
+                    // 3. Modales/portales generales (.sc-modal-backdrop, [data-modal-backdrop])
+                    // 4. Toasts del sistema (.sc-toast, #toast-container)
+                    if (
+                        e.target.closest('#view-shipper') ||
+                        e.target.closest('#plan-upgrade-modal-root') ||
+                        e.target.closest('#databridge-charterer-pro-modal') ||
+                        e.target.closest('#company-settings') ||
+                        e.target.closest('#company-settings-open') ||
+                        e.target.closest('[data-allow-charterer-60]') ||
+                        e.target.closest('[data-plan-gate-exempt]') ||
+                        e.target.closest('#seacharter-notification-host-root') ||
+                        e.target.closest('#seacharter-modal-overlay') ||
+                        e.target.closest('#seacharter-modal-card') ||
+                        e.target.closest('.sc-modal-backdrop') ||
+                        e.target.closest('[data-modal-backdrop]') ||
+                        e.target.closest('#btn-confirm-modal-confirm') ||
+                        e.target.closest('#btn-confirm-modal-cancel') ||
+                        e.target.closest('#btn-modal-accept') ||
+                        e.target.closest('#toast-container') ||
+                        e.target.closest('.sc-toast') ||
+                        e.target.closest('.sc-app-toast')
+                    ) {
                         return;
                     }
 
@@ -40891,9 +40924,17 @@ function createRouteAnchorElement(type) {
                         return;
                     }
 
-                    const clickable = e.target.closest('button, a, [role="button"], .tab-btn, .sidebar-nav-item, #sea-assistant-toggle, .sea-assistant-fab');
+                    // Interceptar ÚNICAMENTE módulos PRO reales:
+                    // - Botones de navegación lateral / tabs (.sidebar-nav-item, .tab-btn, [data-module-id], etc.)
+                    // - Acciones explícitas PRO: DataBridge, LandCharter, Asistente PRO, Estiba H18, Reporte de Mercado, etc.
+                    // - Elementos con [data-requires-pro="true"] o [data-plan-pro-only="true"]
+                    // NUNCA botones genéricos de confirmación o acciones dentro del flujo de Mis Cargas & Respuestas.
+                    const isExplicitProAction = e.target.closest('#btn-toggle-databridge, #btn-open-land-charter, #sea-assistant-toggle, .sea-assistant-fab, #btn-market-report, #btn-stowage-h18, [data-requires-pro="true"], [data-plan-pro-only="true"]');
+                    const isNavClickable = e.target.closest('#app-navigation-sidebar .sidebar-nav-item, #app-navigation-sidebar .tab-btn, #mobile-module-nav button, #advanced-tools-dropdown button, [data-module-id], [data-tab], [onclick*="switchTab"], .sidebar-nav-item, .tab-btn');
+
+                    const clickable = isExplicitProAction || isNavClickable;
                     if (clickable) {
-                        if (clickable.id === 'tab-btn-shipper' || clickable.dataset?.moduleId === 'SHIPPER') {
+                        if (clickable.id === 'tab-btn-shipper' || clickable.dataset?.moduleId === 'SHIPPER' || clickable.dataset?.moduleId === 'shipper' || clickable.dataset?.moduleId === 'portal-cargador') {
                             return;
                         }
                         if (clickable.id === 'btn-toggle-databridge' || clickable.closest('#btn-toggle-databridge')) {
@@ -40901,6 +40942,8 @@ function createRouteAnchorElement(type) {
                             e.stopPropagation();
                             if (typeof window.openDataBridgeChartererProModal === 'function') {
                                 window.openDataBridgeChartererProModal();
+                            } else {
+                                window.openPlanUpgradeModal?.('DataBridge');
                             }
                             return;
                         }
