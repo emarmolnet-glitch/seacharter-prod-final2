@@ -246,6 +246,40 @@ export function sanitizeRecapForPortal(recap: any, role: 'charterer' | 'owner' =
   };
 }
 
+/**
+ * Normaliza un UUID o identificador para comparación insensible a mayúsculas/minúsculas y espacios.
+ */
+export function normalizeOrgUuid(val: any): string {
+  return String(val || '').trim().toLowerCase();
+}
+
+/**
+ * Resuelve de forma unificada el organizationId del cargador para TODAS las operaciones
+ * (GET, POST creación, PATCH/POST acciones comerciales y workflows).
+ * Prioriza:
+ * 1. session.organizationId (leído directamente de public.users.organization_id)
+ * 2. Si es SUPER_ADMIN / ADMIN, permite query/header override
+ * 3. Si no hay override de admin, usa session.organizationId
+ */
+export function resolveChartererOrgId(session: any, request: Request): string {
+  const url = new URL(request.url);
+  const queryOrg = url.searchParams.get('organization_id')?.trim();
+  const headerOrg = request.headers.get('x-organization-id')?.trim();
+
+  const isAdmin = session?.role === 'SUPER_ADMIN' || session?.role === 'ADMIN' || session?.orgType === 'ADMIN';
+
+  if (isAdmin) {
+    if (queryOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queryOrg)) {
+      return queryOrg;
+    }
+    if (headerOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(headerOrg)) {
+      return headerOrg;
+    }
+  }
+
+  return session?.organizationId || '';
+}
+
 export default async (request: Request, _context: Context) => {
   // CORS Preflight
   if (request.method === 'OPTIONS') {
@@ -276,16 +310,19 @@ export default async (request: Request, _context: Context) => {
   const queryOrg = url.searchParams.get('organization_id')?.trim();
   const headerOrg = request.headers.get('x-organization-id')?.trim();
 
+  const isAdmin = session.role === 'SUPER_ADMIN' || (session.role as string) === 'ADMIN' || session.orgType === 'ADMIN';
+  const isSuperOrOwner = isAdmin || session.role === 'OWNER';
+
   // Multi-Tenant validation:
   // If user is CHARTERER, AGENT or PORT_AGENT, they can ONLY access their own organization.
-  if (session.role === 'CHARTERER' || session.role === 'AGENT' || session.role === 'PORT_AGENT') {
-    if (queryOrg && queryOrg !== session.organizationId) {
+  if (!isAdmin && (session.role === 'CHARTERER' || session.role === 'AGENT' || session.role === 'PORT_AGENT')) {
+    if (queryOrg && normalizeOrgUuid(queryOrg) !== normalizeOrgUuid(session.organizationId)) {
       return Response.json({
         success: false,
         error: t('Acceso denegado: Un usuario fletador/cargador solo puede acceder a su propia organización (HTTP 403 Forbidden).')
       }, { status: 403 });
     }
-    if (headerOrg && headerOrg !== session.organizationId) {
+    if (headerOrg && normalizeOrgUuid(headerOrg) !== normalizeOrgUuid(session.organizationId)) {
       return Response.json({
         success: false,
         error: t('Acceso denegado: No tiene permisos sobre organizaciones ajenas (HTTP 403 Forbidden).')
@@ -293,11 +330,8 @@ export default async (request: Request, _context: Context) => {
     }
   }
 
-  const isAdmin = session.role === 'SUPER_ADMIN' || (session.role as string) === 'ADMIN' || session.orgType === 'ADMIN';
-  const isSuperOrOwner = isAdmin || session.role === 'OWNER';
-
   // Resolve target charterer org ID
-  let targetChartererOrgId = session.organizationId;
+  let targetChartererOrgId = resolveChartererOrgId(session, request);
 
   if (isAdmin) {
     if (queryOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queryOrg)) {
@@ -1417,11 +1451,15 @@ export default async (request: Request, _context: Context) => {
       }
       const existing = existingRes.rows[0];
 
-      if ((session.role === 'CHARTERER' || session.role === 'AGENT' || session.role === 'PORT_AGENT') && existing.charterer_org_id !== session.organizationId) {
-        return Response.json({
-          success: false,
-          error: t('Acceso denegado: No tiene permisos sobre requerimientos de otra organización (HTTP 403 Forbidden).')
-        }, { status: 403 });
+      const effectiveChartererOrgId = resolveChartererOrgId(session, request);
+
+      if (!isAdmin && (session.role === 'CHARTERER' || session.role === 'AGENT' || session.role === 'PORT_AGENT')) {
+        if (normalizeOrgUuid(existing.charterer_org_id) !== normalizeOrgUuid(effectiveChartererOrgId)) {
+          return Response.json({
+            success: false,
+            error: t('Acceso denegado: No tiene permisos sobre requerimientos de otra organización (HTTP 403 Forbidden).')
+          }, { status: 403 });
+        }
       }
 
       // Security boundary: A charterer can NEVER force contact unlock directly

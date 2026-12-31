@@ -1913,6 +1913,8 @@ export const EN_DICT = {
   "Ver mapa": "View map",
   "Ver Reporte Ejecutivo del Viaje": "View Voyage Executive Report",
   "Ver Resultado Completo": "View Full Result",
+  "Ver Resultado y Ofertar": "View Result & Quote",
+  "Ver Resultado de Estimación": "View Estimation Result",
   "Verifica consumos en navegación y puerto.": "Verify sea and port consumptions.",
   "Verificación": "Verification",
   "Verificando...": "Verifying...",

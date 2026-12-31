@@ -292,11 +292,13 @@ export default function ShipperKycOnboardingModal({ isOpen, onClose, onCreated, 
   const modalContent = (
     <div
       data-allow-charterer-60="true"
+      data-plan-gate-exempt="true"
       data-modal-backdrop="true"
       className="sc-modal-backdrop fixed inset-0 z-[12000] flex items-center justify-center p-4 backdrop-blur-xs overflow-y-auto"
     >
       <div
         data-allow-charterer-60="true"
+        data-plan-gate-exempt="true"
         className="bg-white border border-slate-200 rounded-3xl w-full max-w-4xl max-h-[calc(100vh-116px)] shadow-2xl overflow-hidden flex flex-col"
       >
         {/* Cabecera Modal */}

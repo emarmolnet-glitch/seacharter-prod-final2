@@ -988,11 +988,12 @@ export default function ShipperPortalWorkspace() {
       isSuperAdmin = false;
     }
 
-    const hasRealChartererOrAdminSession = isSuperAdmin || (storedUserRole === 'CHARTERER' && storedUserId && storedUserId !== '11111111-1111-1111-1111-111111111111');
+    const isChartererRole = ['CHARTERER', 'SHIPPER', 'AGENT', 'PORT_AGENT'].includes(storedUserRole) || accountRole === 'charterer';
+    const hasRealChartererOrAdminSession = isSuperAdmin || Boolean(storedUserId && storedUserId !== '11111111-1111-1111-1111-111111111111');
 
     const activeSession = sessionRef.current || session;
     const sessionUserId = activeSession?.user?.id || activeSession?.session?.userId || activeSession?.userId || activeSession?.id || '';
-    let activeUserId = (hasRealChartererOrAdminSession && (storedUserId || sessionUserId)) ? (storedUserId || sessionUserId) : '';
+    let activeUserId = (storedUserId || sessionUserId) !== '11111111-1111-1111-1111-111111111111' ? (storedUserId || sessionUserId) : (isSuperAdmin ? '11111111-1111-1111-1111-111111111111' : '');
 
     if (accountRole === 'charterer' && activeUserId === '11111111-1111-1111-1111-111111111111') {
       activeUserId = '';
@@ -1000,16 +1001,19 @@ export default function ShipperPortalWorkspace() {
 
     let authHeaders = {};
     if (!isCrossOrigin) {
-      if (hasRealChartererOrAdminSession && activeUserId) {
+      if (activeUserId) {
         authHeaders = {
           'x-user-id': activeUserId,
           'Authorization': `Bearer ${activeUserId}`,
-          'x-role': isSuperAdmin ? 'SUPER_ADMIN' : 'CHARTERER',
+          'x-role': isSuperAdmin ? 'SUPER_ADMIN' : (storedUserRole || 'CHARTERER'),
         };
       } else {
         authHeaders = {
-          'x-role': isSuperAdmin ? 'SUPER_ADMIN' : 'CHARTERER',
+          'x-role': isSuperAdmin ? 'SUPER_ADMIN' : (storedUserRole || 'CHARTERER'),
         };
+      }
+      if (selectedOrgId) {
+        authHeaders['x-organization-id'] = selectedOrgId;
       }
     }
 
@@ -1969,11 +1973,10 @@ export default function ShipperPortalWorkspace() {
 
     setActionInProgressId(inq.id);
     try {
-      const res = await fetch(`/api/v1/charterer/inquiries/${inq.id}`, {
+      const data = await fetchJsonSafe(`/api/v1/charterer/inquiries/${inq.id}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...getMaritimeApiHeaders(),
           ...(selectedOrgId ? { 'x-organization-id': selectedOrgId } : {}),
         },
         body: JSON.stringify({
@@ -1982,8 +1985,7 @@ export default function ShipperPortalWorkspace() {
           is_broker_offer: Boolean(inq.isBrokerOffer || inq.is_broker_offer || inq.ownerResponse?.isBrokerOffer),
         }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
+      if (!data?.success) {
         if (!isBroker) {
           maritimeAlert(data?.error || 'Error al aceptar la cotización.');
         } else {
@@ -2015,7 +2017,7 @@ export default function ShipperPortalWorkspace() {
       await loadPortalData();
     } catch (err) {
       if (!isBroker) {
-        maritimeAlert('Error de conexión al aceptar la oferta.');
+        maritimeAlert(err?.data?.error || err?.message || 'Error de conexión al aceptar la oferta.');
       } else {
         console.warn('[ShipperPortal] Error de conexión al aceptar oferta de bróker:', err);
       }
@@ -2040,11 +2042,10 @@ export default function ShipperPortalWorkspace() {
 
     setActionInProgressId(inq.id);
     try {
-      const res = await fetch(`/api/v1/charterer/inquiries/${inq.id}`, {
+      const data = await fetchJsonSafe(`/api/v1/charterer/inquiries/${inq.id}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...getMaritimeApiHeaders(),
           ...(selectedOrgId ? { 'x-organization-id': selectedOrgId } : {}),
         },
         body: JSON.stringify({
@@ -2053,9 +2054,8 @@ export default function ShipperPortalWorkspace() {
           counter_offer_notes: counterOfferNotes.trim().slice(0, 500),
         }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        maritimeAlert(data.error || 'Error al enviar contraoferta.');
+      if (!data?.success) {
+        maritimeAlert(data?.error || 'Error al enviar contraoferta.');
         return;
       }
       if (data.inquiry) {
@@ -2069,7 +2069,7 @@ export default function ShipperPortalWorkspace() {
       emitInquiriesSync(inq.id);
       await loadPortalData();
     } catch (err) {
-      maritimeAlert('Error de conexión al enviar contraoferta.');
+      maritimeAlert(err?.data?.error || err?.message || 'Error de conexión al enviar contraoferta.');
     } finally {
       setActionInProgressId(null);
     }
@@ -2083,18 +2083,16 @@ export default function ShipperPortalWorkspace() {
 
     setActionInProgressId(inq.id);
     try {
-      const res = await fetch(`/api/v1/charterer/inquiries/${inq.id}`, {
+      const data = await fetchJsonSafe(`/api/v1/charterer/inquiries/${inq.id}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...getMaritimeApiHeaders(),
           ...(selectedOrgId ? { 'x-organization-id': selectedOrgId } : {}),
         },
         body: JSON.stringify({ action: 'decline_quote' }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        maritimeAlert(data.error || 'Error al descartar la cotización.');
+      if (!data?.success) {
+        maritimeAlert(data?.error || 'Error al descartar la cotización.');
         return;
       }
       if (data.inquiry) {
@@ -2105,7 +2103,7 @@ export default function ShipperPortalWorkspace() {
       emitInquiriesSync(inq.id);
       await loadPortalData();
     } catch (err) {
-      maritimeAlert('Error de conexión al descartar cotización.');
+      maritimeAlert(err?.data?.error || err?.message || 'Error de conexión al descartar cotización.');
     } finally {
       setActionInProgressId(null);
     }
@@ -5843,11 +5841,13 @@ Departamento de Fletamentos
       {isNewCargoModalOpen && (
         <div
           data-allow-charterer-60="true"
+          data-plan-gate-exempt="true"
           data-modal-backdrop="true"
           className="sc-modal-backdrop fixed inset-0 z-[99980] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
         >
           <div
             data-allow-charterer-60="true"
+            data-plan-gate-exempt="true"
             className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[88vh] max-h-[calc(100vh-116px)] flex flex-col overflow-hidden"
           >
             <div data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-100 flex items-center justify-between w-full shrink-0">
@@ -6269,9 +6269,15 @@ Departamento de Fletamentos
         <div
           id="plan-upgrade-modal-root"
           data-modal-backdrop="true"
+          data-allow-charterer-60="true"
+          data-plan-gate-exempt="true"
           className="sc-modal-backdrop fixed inset-0 z-100 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs select-none"
         >
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden flex flex-col text-slate-800">
+          <div
+            data-allow-charterer-60="true"
+            data-plan-gate-exempt="true"
+            className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden flex flex-col text-slate-800"
+          >
             {/* Header del Modal */}
             <div className="p-6 bg-linear-to-r from-blue-900 to-indigo-900 text-white flex items-start justify-between">
               <div className="space-y-1">
@@ -6406,11 +6412,13 @@ Departamento de Fletamentos
       {activeBlindSpecVessel && typeof document !== 'undefined' && createPortal(
         <div
           data-allow-charterer-60="true"
+          data-plan-gate-exempt="true"
           data-modal-backdrop="true"
           className="sc-modal-backdrop fixed inset-0 z-[99990] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
         >
           <div
             data-allow-charterer-60="true"
+            data-plan-gate-exempt="true"
             className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[calc(100vh-116px)] flex flex-col overflow-hidden text-sm sm:text-base text-slate-800"
           >
             {/* Cabecera */}
@@ -6709,11 +6717,18 @@ Departamento de Fletamentos
       {chartererDetailsModalOpen && selectedShipperInquiry && typeof document !== 'undefined' && createPortal(
         <div
           data-modal-backdrop="true"
+          data-allow-charterer-60="true"
+          data-plan-gate-exempt="true"
           className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-6 backdrop-blur-xs overflow-y-auto"
           role="dialog"
           aria-modal="true"
         >
-          <div style={{ width: '94vw', maxWidth: '1850px', maxHeight: '92vh' }} className="bg-white border border-slate-200 rounded-3xl w-[95vw] max-w-7xl max-h-[92vh] shadow-2xl flex flex-col overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-150">
+          <div
+            data-allow-charterer-60="true"
+            data-plan-gate-exempt="true"
+            style={{ width: '94vw', maxWidth: '1850px', maxHeight: '92vh' }}
+            className="bg-white border border-slate-200 rounded-3xl w-[95vw] max-w-7xl max-h-[92vh] shadow-2xl flex flex-col overflow-hidden text-slate-800 animate-in fade-in zoom-in-95 duration-150"
+          >
             {/* Header */}
             <div data-modal-header="true" className="sc-modal-header px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-emerald-50 via-white to-indigo-50/40 w-full shrink-0">
               <div className="flex items-center gap-3 min-w-0">
@@ -6974,11 +6989,17 @@ Departamento de Fletamentos
       {recapAdjustModalOpen && typeof document !== 'undefined' && createPortal(
         <div
           data-modal-backdrop="true"
+          data-allow-charterer-60="true"
+          data-plan-gate-exempt="true"
           className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 space-y-4 text-slate-800 animate-in fade-in zoom-in-95 duration-150">
+          <div
+            data-allow-charterer-60="true"
+            data-plan-gate-exempt="true"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 space-y-4 text-slate-800 animate-in fade-in zoom-in-95 duration-150"
+          >
             <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
               <span>✏️</span>
               <span>Solicitar Ajuste en Fixture Recap</span>
@@ -7022,11 +7043,17 @@ Departamento de Fletamentos
       {cpCorrectionModalOpen && typeof document !== 'undefined' && createPortal(
         <div
           data-modal-backdrop="true"
+          data-allow-charterer-60="true"
+          data-plan-gate-exempt="true"
           className="sc-modal-backdrop fixed inset-0 z-[9999] flex items-center justify-center p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 space-y-4 text-slate-800 animate-in fade-in zoom-in-95 duration-150">
+          <div
+            data-allow-charterer-60="true"
+            data-plan-gate-exempt="true"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg p-6 space-y-4 text-slate-800 animate-in fade-in zoom-in-95 duration-150"
+          >
             <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
               <span>✏️</span>
               <span>Solicitar Corrección en Charter Party (GENCON 94)</span>

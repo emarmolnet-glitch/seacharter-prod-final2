@@ -16,6 +16,13 @@ function buildHeaders(options = {}) {
   }
   if (options.userId) {
     headers['x-user-id'] = options.userId;
+    headers['Authorization'] = `Bearer ${options.userId}`;
+  } else if (typeof window !== 'undefined') {
+    const activeUid = window.currentUser?.id || window.currentUser?.userId || sessionStorage?.getItem('seacharter_user_id') || localStorage?.getItem('seacharter_user_id') || '';
+    if (activeUid && activeUid !== '11111111-1111-1111-1111-111111111111') {
+      headers['x-user-id'] = activeUid;
+      headers['Authorization'] = `Bearer ${activeUid}`;
+    }
   }
   if (options.organizationId) {
     headers['x-organization-id'] = options.organizationId;
@@ -28,6 +35,7 @@ async function requestWorkflow(method, url, body = null, options = {}) {
   const reqInit = {
     method,
     headers: buildHeaders(options),
+    credentials: options.credentials || 'include',
   };
 
   if (body && (method === 'POST' || method === 'PATCH' || method === 'PUT')) {

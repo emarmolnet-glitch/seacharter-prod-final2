@@ -369,7 +369,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
       ${selCountry},
       ${selLinked}
     FROM users u
-    JOIN organizations o ON u.organization_id = o.id
+    LEFT JOIN organizations o ON u.organization_id = o.id
   `;
 
   let rows: any[] = [];
@@ -423,6 +423,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
         };
       }
     } else if (candidateRole === 'CHARTERER' || (!candidateRole && url.pathname.includes('/charterer/'))) {
+      // En fallback demo, devolver ÚNICAMENTE DEMO_CHARTERER_ORG_ID (nunca exponer organizaciones reales de clientes)
       const resDemo = await pool.query(
         `${query} WHERE (u.role = 'CHARTERER' OR o.org_type = 'CHARTERER') AND u.organization_id = $1 AND u.is_active = true LIMIT 1;`,
         [DEMO_CHARTERER_ORG_ID]
