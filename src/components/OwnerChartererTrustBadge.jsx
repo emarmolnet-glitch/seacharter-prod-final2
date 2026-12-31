@@ -29,10 +29,13 @@ export default function OwnerChartererTrustBadge({ inquiry, compact = false }) {
 
   // Polaridad del Score:
   // DataBridge: 0 = Mínimo / Óptimo, 100 = Bloqueo
-  // Si rawRiskScore es null, está pendiente de evaluación
+  // Si rawRiskScore es null pero kycLevel >= 2 o kycStatus === 'VERIFIED_L2', el riesgo mercantil DataBridge es Óptimo (0/100)
+  const isVerifiedL2 = kycLevel >= 2 || kycStatus === 'VERIFIED_L2';
+  const isVerifiedL1 = kycLevel === 1 || kycStatus === 'VERIFIED_L1';
+
   const rawRiskScore = (vetting.riskScore !== undefined && vetting.riskScore !== null)
     ? Number(vetting.riskScore)
-    : null;
+    : (isVerifiedL2 ? 0 : (isVerifiedL1 ? 15 : null));
 
   const rawTrustScore = (vetting.trustScore !== undefined && vetting.trustScore !== null)
     ? Number(vetting.trustScore)

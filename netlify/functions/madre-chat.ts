@@ -1,3 +1,5 @@
+import { extractOwnerSession } from './_shared/owner-auth-helper.js';
+
 // Keep this boundary independent of cerebro-ia/chat-assistant and their heavy imports.
 export const headers: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -344,6 +346,33 @@ export function auditClausesWithMadre(body: any) {
 export async function handler(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   if (req.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405, headers });
+
+  // Plan verification: Validate session for CHARTERER plan restrictions (fail-closed)
+  try {
+    const session = await extractOwnerSession(req).catch(() => null);
+    if (session) {
+      const isCharterer = session.orgType === 'CHARTERER' || session.role === 'CHARTERER';
+      if (isCharterer && session.planTier !== 'CHARTERER_PRO') {
+        return Response.json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          error: 'El asistente IA MADRE requiere una suscripción Cargador PRO.'
+        }, { status: 403, headers });
+      }
+    } else {
+      // Fail-closed when session is null but request claims CHARTERER without PRO
+      const xRole = req.headers.get('x-role')?.trim()?.toUpperCase() || '';
+      const xPlanTier = req.headers.get('x-plan-tier')?.trim()?.toUpperCase() || '';
+      if (xRole === 'CHARTERER' && xPlanTier !== 'CHARTERER_PRO') {
+        return Response.json({
+          success: false,
+          code: 'PLAN_UPGRADE_REQUIRED',
+          error: 'El asistente IA MADRE requiere una suscripción Cargador PRO.'
+        }, { status: 403, headers });
+      }
+    }
+  } catch (_) {}
+
   let body;
   try {
     body = await req.json();

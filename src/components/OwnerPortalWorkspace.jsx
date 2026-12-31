@@ -2787,7 +2787,7 @@ export function OwnerPortalWorkspace() {
     }
   }, [isChartererBlocked, authRequired]);
 
-  // Sondeo silencioso ligero cada 45 segundos solo con pestaña visible, autenticado y en portal armador
+  // Sondeo silencioso ligero solo con pestaña visible, autenticado y en portal armador
   useEffect(() => {
     const pollInterval = setInterval(() => {
       const isUnauthLocked = typeof document !== 'undefined' && document.body?.classList?.contains('seacharter-unauth-locked');

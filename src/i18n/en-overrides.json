@@ -76,5 +76,15 @@
   "Permitida": "Permitted",
   "No permitida": "Not permitted",
   "Consultando ficha oficial DataBridge Hija 16...": "Querying official DataBridge Hija 16 sheet...",
-  "Restricciones H16:": "H16 Restrictions:"
+  "Restricciones H16:": "H16 Restrictions:",
+  "Asistente IA MADRE (Exclusivo Plan Cargador PRO)": "MADRE AI Assistant (Charterer PRO Exclusive)",
+  "Ver Charter Party / Recap": "View Charter Party / Recap",
+  "Ocultar Documento ▲": "Hide Document ▲",
+  "Documento Contractual (Solo Lectura · Sin datos sensibles)": "Contractual Document (Read-Only · Zero-Leak)",
+  "Directo": "Direct",
+  "Bróker": "Broker",
+  "FIXED · C/P Definitiva": "FIXED · Final C/P",
+  "Recap Aceptado": "Recap Accepted",
+  "En Verificación": "Under Verification",
+  "Recap Pendiente": "Recap Pending"
 }

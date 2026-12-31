@@ -1,4 +1,5 @@
 import chatAssistant from "./chat-assistant.js";
+import { extractOwnerSession } from "./_shared/owner-auth-helper.js";
 import { calcularDss } from "./_shared/dss-calculations.mjs";
 import { parseOperationalRate } from "./_shared/calculator-autofill-reasoning.mjs";
 
@@ -562,6 +563,41 @@ export async function processRequest(request, context) {
             }),
         });
     }
+
+    // Plan validation for CHARTERER: MADRE / Cerebro.ia requires CHARTERER_PRO (fail-closed)
+    try {
+        if (typeof Request !== 'undefined' && request instanceof Request) {
+            const session = await extractOwnerSession(request).catch(() => null);
+            if (session) {
+                const isCharterer = session.orgType === 'CHARTERER' || session.role === 'CHARTERER';
+                if (isCharterer && session.planTier !== 'CHARTERER_PRO') {
+                    return createUniversalResponse(request, context, {
+                        status: 403,
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            success: false,
+                            code: 'PLAN_UPGRADE_REQUIRED',
+                            error: 'El asistente IA MADRE requiere una suscripción Cargador PRO.'
+                        })
+                    });
+                }
+            } else {
+                const xRole = getHeader(request, 'x-role')?.trim()?.toUpperCase() || '';
+                const xPlanTier = getHeader(request, 'x-plan-tier')?.trim()?.toUpperCase() || '';
+                if (xRole === 'CHARTERER' && xPlanTier !== 'CHARTERER_PRO') {
+                    return createUniversalResponse(request, context, {
+                        status: 403,
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            success: false,
+                            code: 'PLAN_UPGRADE_REQUIRED',
+                            error: 'El asistente IA MADRE requiere una suscripción Cargador PRO.'
+                        })
+                    });
+                }
+            }
+        }
+    } catch (_) {}
 
     // 🔴 ESTA ES LA URL REAL DE TU BACKEND (DATA BRIDGE)
     // Referencia de compatibilidad con tests: https://calm-shortbread-55bcfc.netlify.app/.netlify/functions/cerebro-ia

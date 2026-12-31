@@ -546,5 +546,529 @@ test('8. Bajo Plan 60 € (Cargador Básico), el botón "Aceptar Fixture Recap" 
   assert.equal(resVerify.upgradeRequested, null, 'El botón "Conforme con Charter Party" NUNCA debe disparar openPlanUpgradeModal');
 });
 
+// ---------------------------------------------------------------------------
+// TEST 9: isCharterer60Mode() evalúa plan_tier real con política fail-closed (TRIAL y ACTIVE)
+// ---------------------------------------------------------------------------
+test('9. isCharterer60Mode() en frontend: CHARTERER_60 es true en TRIAL y ACTIVE; CHARTERER_PRO es false', () => {
+  const freshIndexHtml = readFileSync(path.resolve('./index.html'), 'utf8');
+  const is60Start = freshIndexHtml.indexOf('window.isCharterer60Mode = function() {');
+  assert.ok(is60Start > 0, 'isCharterer60Mode debe estar declarado');
+  const is60End = freshIndexHtml.indexOf('};', is60Start);
+  const is60Code = freshIndexHtml.slice(is60Start, is60End + 2);
+
+  const mockStorage = new Map();
+  const sandbox = {
+    window: {
+      hasActiveRealSession: () => true,
+    },
+    sessionStorage: {
+      getItem: (k) => mockStorage.get(k) || null,
+      setItem: (k, v) => mockStorage.set(k, String(v)),
+      removeItem: (k) => mockStorage.delete(k),
+    },
+    localStorage: {
+      getItem: (k) => mockStorage.get(k) || null,
+      setItem: (k, v) => mockStorage.set(k, String(v)),
+      removeItem: (k) => mockStorage.delete(k),
+    },
+    document: {
+      body: {
+        classList: {
+          contains: (cls) => cls === 'mode-charterer-60' && mockStorage.get('seacharter_plan_tier') === 'CHARTERER_60',
+        },
+      },
+    },
+    STORAGE_KEY: 'seacharter_access_mode',
+    ROLE_LOCK_KEY: 'seacharter_account_role',
+  };
+
+  vm.runInNewContext(is60Code, sandbox);
+
+  // A) CHARTERER con plan_tier = 'CHARTERER_60' y subscription_status = 'TRIAL'
+  mockStorage.clear();
+  mockStorage.set('seacharter_account_role', 'charterer');
+  mockStorage.set('seacharter_user_role', 'CHARTERER');
+  mockStorage.set('seacharter_plan_tier', 'CHARTERER_60');
+  mockStorage.set('seacharter_charterer_plan', 'BASIC');
+  mockStorage.set('seacharter_subscription_status', 'TRIAL');
+  assert.equal(sandbox.window.isCharterer60Mode(), true, 'CHARTERER_60 en TRIAL debe tener isCharterer60Mode() === true');
+
+  // B) CHARTERER con plan_tier = 'CHARTERER_60' y subscription_status = 'ACTIVE' (Cargador 60€ pagado)
+  mockStorage.clear();
+  mockStorage.set('seacharter_account_role', 'charterer');
+  mockStorage.set('seacharter_user_role', 'CHARTERER');
+  mockStorage.set('seacharter_plan_tier', 'CHARTERER_60');
+  mockStorage.set('seacharter_charterer_plan', 'BASIC');
+  mockStorage.set('seacharter_subscription_status', 'ACTIVE');
+  assert.equal(sandbox.window.isCharterer60Mode(), true, 'CHARTERER_60 en ACTIVE debe tener isCharterer60Mode() === true');
+
+  // C) Política FAIL-CLOSED: CHARTERER con plan_tier NULL o no definido en ACTIVE
+  mockStorage.clear();
+  mockStorage.set('seacharter_account_role', 'charterer');
+  mockStorage.set('seacharter_user_role', 'CHARTERER');
+  mockStorage.set('seacharter_subscription_status', 'ACTIVE');
+  assert.equal(sandbox.window.isCharterer60Mode(), true, 'Cargador con plan_tier NULL debe resolver a modo 60€ (fail-closed)');
+
+  // D) CHARTERER_PRO con subscription_status = 'ACTIVE'
+  mockStorage.clear();
+  mockStorage.set('seacharter_account_role', 'charterer');
+  mockStorage.set('seacharter_user_role', 'CHARTERER');
+  mockStorage.set('seacharter_plan_tier', 'CHARTERER_PRO');
+  mockStorage.set('seacharter_charterer_plan', 'PRO');
+  mockStorage.set('seacharter_access_mode', 'FULL');
+  mockStorage.set('seacharter_subscription_status', 'ACTIVE');
+  assert.equal(sandbox.window.isCharterer60Mode(), false, 'CHARTERER_PRO en ACTIVE debe tener isCharterer60Mode() === false');
+
+  // E) CHARTERER_PRO con subscription_status = 'TRIAL'
+  mockStorage.clear();
+  mockStorage.set('seacharter_account_role', 'charterer');
+  mockStorage.set('seacharter_user_role', 'CHARTERER');
+  mockStorage.set('seacharter_plan_tier', 'CHARTERER_PRO');
+  mockStorage.set('seacharter_charterer_plan', 'PRO');
+  mockStorage.set('seacharter_access_mode', 'FULL');
+  mockStorage.set('seacharter_subscription_status', 'TRIAL');
+  assert.equal(sandbox.window.isCharterer60Mode(), false, 'CHARTERER_PRO en TRIAL debe tener isCharterer60Mode() === false');
+
+  // F) Armador y Bróker nunca están en modo cargador 60€
+  mockStorage.clear();
+  mockStorage.set('seacharter_account_role', 'owner');
+  mockStorage.set('seacharter_user_role', 'OWNER');
+  assert.equal(sandbox.window.isCharterer60Mode(), false, 'Rol OWNER debe retornar false');
+
+  mockStorage.clear();
+  mockStorage.set('seacharter_account_role', 'broker');
+  mockStorage.set('seacharter_user_role', 'BROKER');
+  assert.equal(sandbox.window.isCharterer60Mode(), false, 'Rol BROKER debe retornar false');
+});
+
+// ---------------------------------------------------------------------------
+// TEST 10: Bloqueo estricto de MADRE en frontend bajo Plan 60 € (candado y modal)
+// ---------------------------------------------------------------------------
+test('10. Frontend: #madre-topbar-button muestra 🔒 PRO y dispara openPlanUpgradeModal en modo 60€', () => {
+  const freshIndexHtml = readFileSync(path.resolve('./index.html'), 'utf8');
+
+  // 1. Indicador visual 🔒 PRO en #madre-topbar-button
+  assert.match(
+    freshIndexHtml,
+    /id="madre-topbar-lock-badge"[^>]*class="[^"]*madre-lock-indicator[^"]*"[^>]*>\s*🔒\s*PRO\s*<\/span>/,
+    'Debe existir #madre-topbar-lock-badge con candado 🔒 PRO sobre el botón de MADRE'
+  );
+
+  // 2. Regla CSS para mostrar candado en body.mode-charterer-60
+  assert.match(
+    freshIndexHtml,
+    /body\.mode-charterer-60\s+#madre-topbar-lock-badge[\s\S]*?display:\s*inline-flex\s*!important/,
+    'CSS debe mostrar el badge 🔒 PRO en body.mode-charterer-60'
+  );
+
+  // 3. Interceptor de clics captura MADRE en modo 60€
+  let upgradeRequested = null;
+  let clickPrevented = false;
+
+  const sandbox = {
+    window: {
+      isCharterer60Mode: () => true,
+      getAccountRoleLock: () => 'charterer',
+      openPlanUpgradeModal: (label) => {
+        upgradeRequested = label;
+      },
+    },
+  };
+
+  const listenerComment = '// Interceptor delegado en fase de captura para bloquear clics externos cuando está activo el plan 60 € o rol restringido';
+  const listenerStart = freshIndexHtml.indexOf("document.addEventListener('click', function(e) {", freshIndexHtml.indexOf(listenerComment));
+  const listenerEnd = freshIndexHtml.indexOf('}, true);', listenerStart);
+  const handlerFnCode = freshIndexHtml.slice(listenerStart + "document.addEventListener('click', ".length, listenerEnd + 1);
+
+  const madreBtn = {
+    id: 'madre-topbar-button',
+    className: 'madre-topbar-btn',
+    textContent: 'MADRE',
+    getAttribute: (k) => k === 'id' ? 'madre-topbar-button' : null,
+    closest: (sel) => sel.includes('#madre-topbar-button') ? madreBtn : null,
+  };
+
+  const mockEvent = {
+    target: madreBtn,
+    preventDefault: () => { clickPrevented = true; },
+    stopPropagation: () => {},
+  };
+
+  const ctx = { ...sandbox, e: mockEvent };
+  vm.runInNewContext(`(${handlerFnCode})(e);`, ctx);
+
+  assert.equal(clickPrevented, true, 'El clic en MADRE debe ser cancelado (preventDefault)');
+  assert.match(
+    upgradeRequested,
+    /Asistente IA MADRE/i,
+    'El clic en MADRE debe abrir openPlanUpgradeModal con etiqueta explicativa de MADRE PRO'
+  );
+});
+
+// ---------------------------------------------------------------------------
+// TEST 11: Backend MADRE Gating en netlify/functions/madre-chat.ts
+// ---------------------------------------------------------------------------
+test('11. Backend madre-chat.ts: rechaza CHARTERER_60 con HTTP 403 PLAN_UPGRADE_REQUIRED y permite CHARTERER_PRO', async () => {
+  const esbuild = (await import('esbuild')).default;
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+
+  function loadTsModule(relPath) {
+    const fullPath = path.resolve(relPath);
+    const code = readFileSync(fullPath, 'utf8');
+    const compiled = esbuild.transformSync(code, { loader: 'ts', format: 'cjs' }).code;
+    const mod = { exports: {} };
+    const customRequire = (p) => {
+      if (p.startsWith('.')) {
+        const resolved = path.resolve(path.dirname(fullPath), p);
+        if (path.extname(resolved) === '') {
+          return loadTsModule(resolved + '.ts');
+        }
+        return loadTsModule(resolved.replace(/\.js$/, '.ts'));
+      }
+      return require(p);
+    };
+    const fn = new Function('module', 'exports', 'require', compiled);
+    fn(mod, mod.exports, customRequire);
+    return mod.exports;
+  }
+
+  const madreChatModule = loadTsModule('./netlify/functions/madre-chat.ts');
+  const { handler } = madreChatModule;
+
+  // 1. Petición simulada de Cargador 60€
+  const reqCharterer60 = new Request('http://localhost/.netlify/functions/madre-chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'CHARTERER',
+      'x-organization-id': '932bff23-0f2c-5a23-b234-66a15de9f111',
+      'x-user-id': '33333333-3333-3333-3333-333333333333',
+    },
+    body: JSON.stringify({ message: 'Hola MADRE' }),
+  });
+
+  const res60 = await handler(reqCharterer60);
+  assert.equal(res60.status, 403, 'Cargador 60€ debe recibir HTTP 403 Forbidden en madre-chat');
+  const body60 = await res60.json();
+  assert.equal(body60.success, false);
+  assert.equal(body60.code, 'PLAN_UPGRADE_REQUIRED');
+  assert.match(body60.error, /Cargador PRO/i);
+
+  // 2. Petición simulada de Cargador PRO
+  const reqChartererPro = new Request('http://localhost/.netlify/functions/madre-chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'CHARTERER',
+      'x-organization-id': 'e87b1a23-4c5d-6e7f-8a9b-0c1d2e3f4a5b', // Shipper PRO Demo S.L.
+      'x-user-id': 'f98c2b34-5d6e-7f8a-9b0c-1d2e3f4a5b6c',
+    },
+    body: JSON.stringify({ mode: 'audit_clauses', clauses: [] }),
+  });
+
+  const resPro = await handler(reqChartererPro);
+  assert.notEqual(resPro.status, 403, 'Cargador PRO NO debe recibir 403 Forbidden');
+  assert.equal(resPro.status, 200, 'Cargador PRO debe ser atendido correctamente');
+
+  // 3. Petición simulada de Armador
+  const reqOwner = new Request('http://localhost/.netlify/functions/madre-chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-role': 'OWNER',
+      'x-organization-id': '821aee12-9e1b-4f12-a123-55f04ce8e999',
+      'x-user-id': '22222222-2222-2222-2222-222222222222',
+    },
+    body: JSON.stringify({ mode: 'audit_clauses', clauses: [] }),
+  });
+
+  const resOwner = await handler(reqOwner);
+  assert.notEqual(resOwner.status, 403, 'Armador NO debe ser bloqueado por paywall de cargador');
+});
+
+// ---------------------------------------------------------------------------
+// TEST 12: Historial de Recaps (DIRECT + BROKER), C/P actions permitidas y Zero-Leak
+// ---------------------------------------------------------------------------
+test('12. Historial de Recaps: botones operativos permitidos en 60€, Direct/Broker y aislamiento Zero-Leak', async () => {
+  const freshWorkspace = readFileSync(path.resolve('./src/components/ShipperPortalWorkspace.jsx'), 'utf8');
+
+  // 1. Botones de "Ver Charter Party / Recap" y "PDF / Imprimir" en el historial de recaps
+  assert.match(
+    freshWorkspace,
+    /data-plan-gate-exempt="true"[\s\S]*?data-allow-charterer-60="true"[\s\S]*?Ver Charter Party \/ Recap/,
+    'Botón "Ver Charter Party / Recap" debe poseer data-plan-gate-exempt="true" y data-allow-charterer-60="true"'
+  );
+  assert.match(
+    freshWorkspace,
+    /data-plan-gate-exempt="true"[\s\S]*?data-allow-charterer-60="true"[\s\S]*?PDF \/ Imprimir/,
+    'Botón "PDF / Imprimir" debe poseer data-plan-gate-exempt="true" y data-allow-charterer-60="true"'
+  );
+  assert.match(
+    freshWorkspace,
+    /printCleanGenconDocument\s*\(/,
+    'Debe invocar printCleanGenconDocument para imprimir/guardar PDF'
+  );
+  assert.match(
+    freshWorkspace,
+    /stabilizeGenconHtml\s*\(/,
+    'Debe invocar stabilizeGenconHtml para estabilizar el documento GENCON'
+  );
+
+  // 2. Refresco automático: función refreshRecapsList definida y disparada en activeTab === recaps, accept y verify
+  assert.match(freshWorkspace, /const\s+refreshRecapsList\s*=\s*useCallback/);
+  assert.match(freshWorkspace, /handleChartererAcceptRecap[\s\S]*?refreshRecapsList\(\)/);
+  assert.match(freshWorkspace, /handleChartererVerifyCp[\s\S]*?refreshRecapsList\(\)/);
+  assert.match(freshWorkspace, /currentActiveWfStage\s*===\s*['"]CP_FINAL_ISSUED['"][\s\S]*?refreshRecapsList\(\)/);
+
+  // 3. Verificación de backend recap-workflow.ts con aislamiento Zero-Leak
+  const recapWfSource = readFileSync(path.resolve('./netlify/functions/recap-workflow.ts'), 'utf8');
+  assert.match(
+    recapWfSource,
+    /ci\.charterer_org_id\s*=\s*\$1::uuid/,
+    'recap-workflow.ts debe filtrar estrictamente ci.charterer_org_id = $1::uuid (Zero-Leak)'
+  );
+  assert.match(
+    recapWfSource,
+    /LEFT\s+JOIN\s+broker_fixtures\s+bf\s+ON\s+fr\.fixture_id::text\s*=\s*bf\.id::text/,
+    'recap-workflow.ts debe usar LEFT JOIN con broker_fixtures para soportar DIRECT (fixture_id IS NULL)'
+  );
+  assert.match(
+    recapWfSource,
+    /'CP_FINAL_ISSUED'/,
+    'recap-workflow.ts debe incluir fase CP_FINAL_ISSUED'
+  );
+});
+
+// ---------------------------------------------------------------------------
+// TEST 13: Estado contaminado en frontend purgado al sincronizar CHARTERER_PRO
+// ---------------------------------------------------------------------------
+test('13. Frontend: syncChartererPlanState limpia estado contaminado (access_mode=CHARTERER_60, plan=BASIC, plan_tier=null) al recibir CHARTERER_PRO', () => {
+  const freshIndexHtml = readFileSync(path.resolve('./index.html'), 'utf8');
+
+  // 1. Verificar que syncChartererPlanState está declarado en index.html
+  assert.match(freshIndexHtml, /window\.syncChartererPlanState\s*=/);
+
+  // 2. Extraer funciones syncChartererPlanState, isCharterer60Mode y setCharterer60Mode
+  const fnSyncStart = freshIndexHtml.indexOf('window.syncChartererPlanState = function(');
+  assert.ok(fnSyncStart > 0, 'syncChartererPlanState debe estar definido en index.html');
+  const fnSyncEnd = freshIndexHtml.indexOf('};', fnSyncStart);
+  const syncFnCode = freshIndexHtml.slice(fnSyncStart, fnSyncEnd + 2);
+
+  const is60Start = freshIndexHtml.indexOf('window.isCharterer60Mode = function() {');
+  const is60End = freshIndexHtml.indexOf('};', is60Start);
+  const is60Code = freshIndexHtml.slice(is60Start, is60End + 2);
+
+  const set60Start = freshIndexHtml.indexOf('window.setCharterer60Mode = function(enabled) {');
+  const set60End = freshIndexHtml.indexOf('};', set60Start);
+  const set60Code = freshIndexHtml.slice(set60Start, set60End + 2);
+
+  const mockStorage = new Map();
+  const classList = new Set();
+
+  const sandbox = {
+    window: {
+      hasActiveRealSession: () => true,
+      dispatchEvent: () => {},
+      applyRoleAndPlanRestrictions: () => {},
+      applyStaticEnglishToDom: () => {},
+      updateChartererTrialBanner: () => {},
+    },
+    sessionStorage: {
+      getItem: (k) => mockStorage.get(k) || null,
+      setItem: (k, v) => mockStorage.set(k, String(v)),
+      removeItem: (k) => mockStorage.delete(k),
+    },
+    localStorage: {
+      getItem: (k) => mockStorage.get(k) || null,
+      setItem: (k, v) => mockStorage.set(k, String(v)),
+      removeItem: (k) => mockStorage.delete(k),
+    },
+    document: {
+      body: {
+        classList: {
+          add: (cls) => classList.add(cls),
+          remove: (cls) => classList.delete(cls),
+          contains: (cls) => classList.has(cls),
+        },
+      },
+    },
+    STORAGE_KEY: 'seacharter_access_mode',
+    ROLE_LOCK_KEY: 'seacharter_account_role',
+    PRIVILEGED_KEY: 'seacharter_is_superadmin',
+  };
+
+  vm.runInNewContext(set60Code, sandbox);
+  vm.runInNewContext(is60Code, sandbox);
+  vm.runInNewContext(syncFnCode, sandbox);
+
+  // Reproducir EXACTAMENTE el estado contaminado reportado en DevTools:
+  // - seacharter_access_mode = 'CHARTERER_60'
+  // - seacharter_charterer_plan = 'BASIC'
+  // - seacharter_plan_tier = null
+  // - seacharter_account_role = 'charterer'
+  // - seacharter_user_role = 'CHARTERER'
+  // - document.body.classList tiene 'mode-charterer-60'
+  mockStorage.set('seacharter_access_mode', 'CHARTERER_60');
+  mockStorage.set('seacharter_charterer_plan', 'BASIC');
+  mockStorage.set('seacharter_account_role', 'charterer');
+  mockStorage.set('seacharter_user_role', 'CHARTERER');
+  mockStorage.set('seacharter_charterer_60', 'true');
+  classList.add('mode-charterer-60');
+
+  // Estado previo contaminado verificado
+  assert.equal(sandbox.sessionStorage.getItem('seacharter_access_mode'), 'CHARTERER_60');
+  assert.equal(sandbox.sessionStorage.getItem('seacharter_charterer_plan'), 'BASIC');
+  assert.equal(sandbox.sessionStorage.getItem('seacharter_plan_tier'), null);
+  assert.equal(sandbox.document.body.classList.contains('mode-charterer-60'), true);
+  assert.equal(sandbox.window.isCharterer60Mode(), true);
+
+  // Sincronizar CHARTERER_PRO
+  sandbox.window.syncChartererPlanState('CHARTERER_PRO', 'CHARTERER', 'CHARTERER');
+
+  // Comprobar que queda completamente limpio:
+  // 1. plan_tier guardado como 'CHARTERER_PRO'
+  assert.equal(sandbox.sessionStorage.getItem('seacharter_plan_tier'), 'CHARTERER_PRO');
+  assert.equal(sandbox.localStorage.getItem('seacharter_plan_tier'), 'CHARTERER_PRO');
+  assert.equal(sandbox.window.__seacharter_plan_tier, 'CHARTERER_PRO');
+
+  // 2. charterer_plan guardado como 'PRO'
+  assert.equal(sandbox.sessionStorage.getItem('seacharter_charterer_plan'), 'PRO');
+  assert.equal(sandbox.localStorage.getItem('seacharter_charterer_plan'), 'PRO');
+  assert.equal(sandbox.window.__seacharter_charterer_plan, 'PRO');
+
+  // 3. access_mode guardado como 'FULL'
+  assert.equal(sandbox.sessionStorage.getItem('seacharter_access_mode'), 'FULL');
+  assert.equal(sandbox.localStorage.getItem('seacharter_access_mode'), 'FULL');
+
+  // 4. Claves residuales eliminadas
+  assert.equal(sandbox.sessionStorage.getItem('seacharter_charterer_60'), null);
+  assert.equal(sandbox.localStorage.getItem('seacharter_charterer_60'), null);
+
+  // 5. mode-charterer-60 eliminado del body
+  assert.equal(sandbox.document.body.classList.contains('mode-charterer-60'), false);
+
+  // 6. isCharterer60Mode() devuelve false
+  assert.equal(sandbox.window.isCharterer60Mode(), false);
+});
+
+// ---------------------------------------------------------------------------
+// TEST 14: registerCaptureHook - navigateToRolePortal y login con CHARTERER_PRO
+// ---------------------------------------------------------------------------
+test('14. registerCaptureHook: navigateToRolePortal y login preservan CHARTERER_PRO y aplican fail-closed a CHARTERER_60 / AGENT', async () => {
+  const regHookSource = readFileSync(path.resolve('./src/utils/registerCaptureHook.mjs'), 'utf8');
+
+  // 1. Verificación estática de handleLoginFormSubmit
+  assert.match(
+    regHookSource,
+    /data\.organization\?\.planTier[\s\S]*?planTier/,
+    'handleLoginFormSubmit debe extraer planTier de data.organization o data.session'
+  );
+  assert.match(
+    regHookSource,
+    /seacharter_plan_tier:\s*planTier/,
+    'storageMap en handleLoginFormSubmit debe incluir seacharter_plan_tier'
+  );
+  assert.match(
+    regHookSource,
+    /navigateToRolePortal\(userRole,\s*planTier,\s*orgType\)/,
+    'handleLoginFormSubmit debe pasar planTier y orgType a navigateToRolePortal'
+  );
+
+  // 2. Importar dinámicamente navigateToRolePortal con entorno mockeado
+  const mockStorage = new Map();
+  const classList = {
+    _set: new Set(),
+    add(cls) { this._set.add(cls); },
+    remove(cls) { this._set.delete(cls); },
+    contains(cls) { return this._set.has(cls); },
+  };
+  let roleLock = 'charterer';
+  let mode60Active = false;
+  let globalView = '';
+
+  const mockWindow = {
+    setCharterer60Mode: (val) => { mode60Active = Boolean(val); },
+    isCharterer60Mode: () => mode60Active,
+    setAccountRoleLock: (role) => { roleLock = role; },
+    getAccountRoleLock: () => roleLock,
+    setGlobalViewMode: (view) => { globalView = view; },
+    switchTab: () => {},
+    applyRoleAndPlanRestrictions: () => {},
+    syncChartererPlanState: (rawPlanTier, rawRole, rawOrgType) => {
+      const tier = String(rawPlanTier || '').toUpperCase();
+      if (tier === 'CHARTERER_PRO') {
+        mode60Active = false;
+        mockStorage.set('seacharter_plan_tier', 'CHARTERER_PRO');
+        mockStorage.set('seacharter_charterer_plan', 'PRO');
+        mockStorage.set('seacharter_access_mode', 'FULL');
+        classList.remove('mode-charterer-60');
+      } else {
+        mode60Active = true;
+        mockStorage.set('seacharter_plan_tier', 'CHARTERER_60');
+        mockStorage.set('seacharter_charterer_plan', 'BASIC');
+        mockStorage.set('seacharter_access_mode', 'CHARTERER_60');
+        classList.add('mode-charterer-60');
+      }
+    }
+  };
+
+  const mockDocument = {
+    body: {
+      classList,
+    },
+    getElementById: () => null,
+  };
+
+  const mockSessionStorage = {
+    getItem: (k) => mockStorage.get(k) || null,
+    setItem: (k, v) => mockStorage.set(k, String(v)),
+    removeItem: (k) => mockStorage.delete(k),
+  };
+
+  globalThis.window = mockWindow;
+  globalThis.document = mockDocument;
+  globalThis.sessionStorage = mockSessionStorage;
+  globalThis.localStorage = mockSessionStorage;
+
+  const { navigateToRolePortal } = await import('../src/utils/registerCaptureHook.mjs');
+
+  // CASO A: CHARTERER con CHARTERER_PRO (arrancando con estado sucio de 60€)
+  mockStorage.set('seacharter_access_mode', 'CHARTERER_60');
+  mockStorage.set('seacharter_charterer_plan', 'BASIC');
+  mockStorage.set('seacharter_charterer_60', 'true');
+  classList.add('mode-charterer-60');
+  mode60Active = true;
+
+  navigateToRolePortal('CHARTERER', 'CHARTERER_PRO', 'CHARTERER');
+
+  assert.equal(mockWindow.isCharterer60Mode(), false, 'Modo 60€ debe desactivarse para CHARTERER_PRO');
+  assert.equal(mockSessionStorage.getItem('seacharter_plan_tier'), 'CHARTERER_PRO');
+  assert.equal(mockSessionStorage.getItem('seacharter_access_mode'), 'FULL');
+  assert.equal(mockSessionStorage.getItem('seacharter_charterer_plan'), 'PRO');
+  assert.equal(mockSessionStorage.getItem('seacharter_charterer_60'), null, 'Clave residual seacharter_charterer_60 eliminada');
+  assert.equal(classList.contains('mode-charterer-60'), false, 'Clase mode-charterer-60 eliminada del body');
+
+  // CASO B: CHARTERER con CHARTERER_60 o NULL (fail-closed)
+  mockStorage.clear();
+  delete mockWindow.__seacharter_plan_tier;
+  navigateToRolePortal('CHARTERER', null, 'CHARTERER');
+  assert.equal(mockWindow.isCharterer60Mode(), true, 'Modo 60€ debe activarse cuando planTier es null');
+  assert.equal(mockSessionStorage.getItem('seacharter_access_mode'), 'CHARTERER_60');
+  assert.equal(mockSessionStorage.getItem('seacharter_charterer_plan'), 'BASIC');
+  assert.equal(classList.contains('mode-charterer-60'), true);
+
+  // CASO C: AGENT o PORT_AGENT con CHARTERER_PRO (fail-closed estricto para agentes)
+  mockStorage.clear();
+  delete mockWindow.__seacharter_plan_tier;
+  navigateToRolePortal('AGENT', 'CHARTERER_PRO', 'AGENT');
+  assert.equal(mockWindow.isCharterer60Mode(), true, 'Modo 60€ debe activarse para AGENT aun con CHARTERER_PRO');
+  assert.equal(mockSessionStorage.getItem('seacharter_access_mode'), 'CHARTERER_60');
+  assert.equal(mockSessionStorage.getItem('seacharter_charterer_plan'), 'BASIC');
+  assert.equal(classList.contains('mode-charterer-60'), true);
+});
+
+
+
 
 

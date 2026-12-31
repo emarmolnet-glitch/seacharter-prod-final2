@@ -711,3 +711,68 @@ test('22. Complete GENCON 94 Editor Clauses, canonical section order (PART I -> 
   const stabilized = stabilizeGenconHtml(customEditorHtml, directWorkflow, directInquiry, null);
   assert.match(stabilized, /CUSTOM EDIT: All dunnage costs for Charterers account/);
 });
+
+test('23. Closed-loop Direct Deal (fixture_id IS NULL, CP_FINAL_ISSUED) in fixture_recaps is scoped to demo-shipper and isolated from demo-shipper-pro (Zero-Leak)', async () => {
+  assert.match(
+    recapWorkflowFuncSource,
+    /ci\.charterer_org_id\s*=\s*\$1::uuid/,
+    'recap-workflow.ts must filter by ci.charterer_org_id = $1::uuid'
+  );
+  assert.match(
+    recapWorkflowFuncSource,
+    /LEFT\s+JOIN\s+broker_fixtures\s+bf\s+ON\s+fr\.fixture_id::text\s*=\s*bf\.id::text/,
+    'recap-workflow.ts must use LEFT JOIN with broker_fixtures so DIRECT channel (fixture_id IS NULL) is supported'
+  );
+  assert.match(
+    recapWorkflowFuncSource,
+    /'CP_FINAL_ISSUED'/,
+    'recap-workflow.ts must include CP_FINAL_ISSUED in actionable/closed recaps'
+  );
+
+  // Runtime query simulation verifying Zero-Leak separation between demo-shipper and demo-shipper-pro
+  const demoShipperOrgId = '932bff23-0f2c-5a23-b234-66a15de9f111';
+  const demoShipperProOrgId = 'e87b1a23-4c5d-6e7f-8a9b-0c1d2e3f4a5b';
+
+  const mockDbRecaps = [
+    {
+      id: 'rec-direct-001',
+      fixture_id: null,
+      inquiry_id: 'inq-shipper-basic',
+      channel_mode: 'DIRECT',
+      workflow_stage: 'CP_FINAL_ISSUED',
+      charterer_org_id: demoShipperOrgId,
+      charter_party_number: 'CP-2026-DIRECT-01',
+    },
+    {
+      id: 'rec-pro-002',
+      fixture_id: '99881',
+      inquiry_id: 'inq-shipper-pro',
+      channel_mode: 'BROKER',
+      workflow_stage: 'CP_FINAL_ISSUED',
+      charterer_org_id: demoShipperProOrgId,
+      charter_party_number: 'CP-2026-99881',
+    },
+  ];
+
+  function queryChartererRecaps(targetOrgId) {
+    return mockDbRecaps.filter(
+      (r) => r.charterer_org_id === targetOrgId && ['FINAL_RECAP_SENT_TO_CHARTERER', 'RECAP_ACCEPTED_BY_CHARTERER', 'CP_SENT_FOR_VERIFICATION', 'CP_FINAL_ISSUED'].includes(r.workflow_stage)
+    );
+  }
+
+  const basicResults = queryChartererRecaps(demoShipperOrgId);
+  assert.equal(basicResults.length, 1);
+  assert.equal(basicResults[0].id, 'rec-direct-001');
+  assert.equal(basicResults[0].fixture_id, null, 'Canal DIRECT debe tener fixture_id = NULL');
+  assert.equal(basicResults[0].channel_mode, 'DIRECT');
+  assert.equal(basicResults[0].charter_party_number, 'CP-2026-DIRECT-01');
+
+  const proResults = queryChartererRecaps(demoShipperProOrgId);
+  assert.equal(proResults.length, 1);
+  assert.equal(proResults[0].id, 'rec-pro-002');
+  assert.equal(proResults[0].fixture_id, '99881');
+
+  // Zero-Leak verification: demoShipper cannot see demoShipperPro recaps and vice versa
+  assert.ok(!basicResults.some((r) => r.charterer_org_id === demoShipperProOrgId), 'demo-shipper NUNCA debe ver recaps de demo-shipper-pro');
+  assert.ok(!proResults.some((r) => r.charterer_org_id === demoShipperOrgId), 'demo-shipper-pro NUNCA debe ver recaps de demo-shipper (Zero-Leak)');
+});

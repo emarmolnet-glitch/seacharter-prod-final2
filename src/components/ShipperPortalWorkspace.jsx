@@ -574,24 +574,111 @@ export default function ShipperPortalWorkspace() {
     };
   }, [selectedShipperInquiryId, fetchWorkflowForInquiry]);
 
+  const refreshRecapsList = useCallback(async () => {
+    try {
+      const orgParam = selectedOrgId ? `?organization_id=${encodeURIComponent(selectedOrgId)}&_ts=${Date.now()}` : `?_ts=${Date.now()}`;
+      const [inqData, wfRes] = await Promise.all([
+        fetchJsonSafe(`/api/v1/charterer/inquiries${orgParam}`, { cache: 'no-store' }).catch(() => null),
+        fetchRecapWorkflows({ role: 'CHARTERER', ...(selectedOrgId ? { organizationId: selectedOrgId } : {}) }).catch(() => null),
+      ]);
+
+      const mergedRecapsMap = new Map();
+
+      const registerRecap = (item) => {
+        if (!item || !item.id) return;
+        const ch = String(item.channel_mode || (item.fixture_id ? 'BROKER' : 'DIRECT')).trim().toUpperCase();
+        const dedupeKey = item.workflow_id
+          ? `wf:${item.workflow_id}:${ch}`
+          : (item.fixture_id ? `fix:${item.fixture_id}:${ch}` : `id:${item.id}`);
+
+        if (!mergedRecapsMap.has(dedupeKey)) {
+          mergedRecapsMap.set(dedupeKey, item);
+        } else {
+          const existing = mergedRecapsMap.get(dedupeKey);
+          const isNewFinal = item.mode === 'final' || item.workflow_stage === 'CP_FINAL_ISSUED';
+          const isExistingFinal = existing?.mode === 'final' || existing?.workflow_stage === 'CP_FINAL_ISSUED';
+
+          if (isNewFinal && !isExistingFinal) {
+            mergedRecapsMap.set(dedupeKey, item);
+          } else if (item.created_at && existing?.created_at && new Date(item.created_at) > new Date(existing.created_at)) {
+            if (!isExistingFinal || isNewFinal) {
+              mergedRecapsMap.set(dedupeKey, item);
+            }
+          }
+        }
+      };
+
+      // 1. Direct workflows from recap-workflow API
+      if (wfRes?.workflows && Array.isArray(wfRes.workflows)) {
+        const map = {};
+        for (const wf of wfRes.workflows) {
+          if (wf && wf.id) {
+            if (wf.inquiry_id) map[wf.inquiry_id] = wf;
+            const isFinalStage = wf.workflow_stage === 'CP_FINAL_ISSUED';
+            const chMode = wf.channel_mode || (wf.fixture_id ? 'BROKER' : 'DIRECT');
+            const cpNum = wf.charter_party_number || (chMode === 'DIRECT' ? `CP-${String(wf.id).slice(0, 8).toUpperCase()}` : (wf.fixture_id ? `CP-${new Date().getFullYear()}-${wf.fixture_id}` : null));
+            const vName = wf.final_recap_json?.vesselName || wf.owner_proposal_json?.vesselName || wf.linked_vessel_name || (wf.charter_party_json?.vesselName) || 'M/V TBN';
+            const vImo = wf.final_recap_json?.vesselImo || wf.owner_proposal_json?.vesselImo || wf.linked_vessel_imo || null;
+
+            const mapped = {
+              id: wf.id,
+              workflow_id: wf.id,
+              fixture_id: wf.fixture_id || null,
+              charter_party_number: cpNum,
+              channel_mode: chMode,
+              workflow_stage: wf.workflow_stage,
+              mode: isFinalStage ? 'final' : 'on_subs',
+              is_fixed: isFinalStage,
+              status: isFinalStage ? 'FIXED' : 'ON_SUBS',
+              vessel_name: vName,
+              vessel_imo: vImo,
+              is_tbn: !vName || vName === 'M/V TBN',
+              load_port: wf.charterer_details_json?.pol || wf.pol_name || wf.final_recap_json?.pol || '',
+              discharge_port: wf.charterer_details_json?.pod || wf.pod_name || wf.final_recap_json?.pod || '',
+              cargo_type: wf.charterer_details_json?.cargoProduct || wf.cargo_product || wf.final_recap_json?.cargo || 'Granel',
+              quantity_mt: Number(wf.charterer_details_json?.cargoQtyMt || wf.cargo_qty_mt || wf.final_recap_json?.quantity) || 0,
+              freight_rate_usd: wf.final_recap_json?.freightRateUsd ?? wf.owner_proposal_json?.freightRateUsd ?? wf.broker_draft_json?.freightRateUsd ?? '-',
+              rate_basis: wf.final_recap_json?.freightBase || 'USD/MT',
+              freight_terms: wf.freight_terms || wf.final_recap_json?.freightTerms || wf.broker_draft_json?.freightTerms || 'FIOST',
+              recap_text: wf.recap_text || '',
+              cp_document_text: wf.cp_document_text || '',
+              charter_party_json: wf.charter_party_json || null,
+              created_at: wf.created_at || wf.updated_at || new Date().toISOString(),
+            };
+            registerRecap(mapped);
+          }
+        }
+        setInquiryWorkflowsMap((prev) => ({ ...prev, ...map }));
+      }
+
+      // 2. Inquiries API recaps
+      const apiRecaps = inqData?.recaps && Array.isArray(inqData.recaps) ? inqData.recaps : [];
+      apiRecaps.forEach((r) => {
+        if (r && r.id) {
+          registerRecap(r);
+        }
+      });
+
+      setRecapsList(Array.from(mergedRecapsMap.values()));
+    } catch (err) {
+      console.warn('[ShipperPortal] Error refreshing recaps list:', err);
+    }
+  }, [selectedOrgId]);
+
   useEffect(() => {
     if (activeTab === 'recaps') {
-      (async () => {
-        try {
-          const res = await fetchRecapWorkflows({ role: 'CHARTERER' });
-          if (res?.workflows) {
-            const map = {};
-            for (const wf of res.workflows) {
-              if (wf.inquiry_id) map[wf.inquiry_id] = wf;
-            }
-            setInquiryWorkflowsMap((prev) => ({ ...prev, ...map }));
-          }
-        } catch (err) {
-          console.warn('[ShipperPortal] error loading all recaps for charterer:', err);
-        }
-      })();
+      refreshRecapsList();
     }
-  }, [activeTab]);
+  }, [activeTab, refreshRecapsList]);
+
+  // Detección automática de cierre CP_FINAL_ISSUED en la carga activa
+  const currentActiveWf = selectedShipperInquiryId ? inquiryWorkflowsMap[selectedShipperInquiryId] : null;
+  const currentActiveWfStage = currentActiveWf?.workflow_stage;
+  useEffect(() => {
+    if (currentActiveWfStage === 'CP_FINAL_ISSUED') {
+      refreshRecapsList();
+    }
+  }, [currentActiveWfStage, refreshRecapsList]);
 
   const [isInfoCollapsed, setIsInfoCollapsed] = useState(() => {
     if (typeof window === 'undefined') return true;
@@ -1113,6 +1200,10 @@ export default function ShipperPortalWorkspace() {
         if (Array.isArray(profData.availableChartererOrgs)) {
           setAvailableOrgs(profData.availableChartererOrgs);
         }
+        const pTier = profData.organization?.planTier || profData.organization?.plan_tier || profData.company?.planTier || profData.company?.plan_tier;
+        if (typeof window !== 'undefined' && typeof window.syncChartererPlanState === 'function') {
+          window.syncChartererPlanState(pTier, 'CHARTERER', 'CHARTERER');
+        }
         setAuthRequired(false);
         authBlockedRef.current = false;
       }
@@ -1453,6 +1544,10 @@ export default function ShipperPortalWorkspace() {
       const res = await fetchJsonSafe(`/api/v1/charterer/profile?refreshKyc=1${orgParam}`);
       if (res?.success) {
         setProfile(res);
+        const pTier = res.organization?.planTier || res.organization?.plan_tier || res.company?.planTier || res.company?.plan_tier;
+        if (typeof window !== 'undefined' && typeof window.syncChartererPlanState === 'function') {
+          window.syncChartererPlanState(pTier, 'CHARTERER', 'CHARTERER');
+        }
         const noticeMsg = res.synced
           ? '✅ Expediente KYC sincronizado exitosamente con Bóveda DataBridge.'
           : 'ℹ️ Datos locales conservados. DataBridge aún no tiene una ficha validada para esta entidad.';
@@ -2341,6 +2436,7 @@ Departamento de Fletamentos
       const isDirect = res?.workflow?.channel_mode === 'DIRECT' || (!inq?.broker_fixture_id && !inq?.brokerFixtureId && res?.workflow?.channel_mode !== 'BROKER');
       const party = isDirect ? 'El Armador' : 'El bróker';
       notifySuccess(`Fixture Recap aceptado con éxito. ${party} procederá con la emisión de la Charter Party GENCON 94.`, 'Recap Aceptado');
+      refreshRecapsList();
     } catch (err) {
       console.error('[ShipperPortal] Error accepting recap:', err);
       notifyError('Error al aceptar recap: ' + err.message, 'Error en Recap');
@@ -2405,6 +2501,7 @@ Departamento de Fletamentos
         setCpCorrectionModalOpen(false);
         notifySuccess('Observaciones de corrección transmitidas a la Mesa de Brókers.', 'Correcciones transmitidas');
       }
+      refreshRecapsList();
     } catch (err) {
       console.error('[ShipperPortal] Error verifying CP:', err);
       notifyError('Error al verificar Charter Party: ' + err.message, 'Error en Charter Party');
@@ -2472,19 +2569,27 @@ Departamento de Fletamentos
     isMode60Active ||
     (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode())
   );
-  const company = profile?.company || {};
+  const company = profile?.company || {
+    kycLevel: typeof sessionStorage !== 'undefined' && sessionStorage.getItem('seacharter_kyc_level') ? Number(sessionStorage.getItem('seacharter_kyc_level')) : (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_kyc_level') ? Number(localStorage.getItem('seacharter_kyc_level')) : 0),
+    kycStatus: typeof sessionStorage !== 'undefined' && sessionStorage.getItem('seacharter_kyc_status') ? sessionStorage.getItem('seacharter_kyc_status') : (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_kyc_status') ? localStorage.getItem('seacharter_kyc_status') : ''),
+  };
   const capabilities = profile?.capabilities || {};
   const isChartererPro = !isMode60 && (
     capabilities.planCode === 'CHARTERER_PRO' ||
     capabilities.planCode === 'CHARTERER_ENTERPRISE' ||
     Boolean(capabilities.canAccessCalculator) ||
-    Boolean(capabilities.canAccessDataBridge)
+    Boolean(capabilities.canAccessDataBridge) ||
+    (typeof window !== 'undefined' && (
+      window.__seacharter_plan_tier === 'CHARTERER_PRO' ||
+      (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('seacharter_plan_tier') === 'CHARTERER_PRO') ||
+      (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_plan_tier') === 'CHARTERER_PRO')
+    ))
   );
 
   const planLabel = isMode60
     ? tPortal('Cargador Básico (60€)', lang)
     : (isChartererPro
-      ? tPortal('Suscripción Activa · Cargador PRO', lang)
+      ? tPortal('Cargador PRO (350€)', lang)
       : tPortal('Plan Publicación de Cargas', lang));
 
   // Sincronización reactiva con la Barra Lateral Izquierda (Single Sidebar Architecture)
@@ -2536,10 +2641,18 @@ Departamento de Fletamentos
   }, [inquiries, inquiryWorkflowsMap, recapsList]);
 
   useEffect(() => {
+    const resolvedKycLvl = Number(
+      company.kycLevel !== undefined && company.kycLevel !== null
+        ? company.kycLevel
+        : (company.kycStatus === 'VERIFIED_L2' ? 2 : (company.kycStatus === 'VERIFIED_L1' ? 1 : 0))
+    );
+    const resolvedKycStatus = company.kycStatus || (resolvedKycLvl >= 2 ? 'VERIFIED_L2' : (resolvedKycLvl === 1 ? 'VERIFIED_L1' : ''));
+
     const badgesData = {
       totalInquiriesCount: stats.total,
       unreadInquiriesCount: unreadCount,
-      kycLevel: company.kycLevel,
+      kycLevel: resolvedKycLvl,
+      kycStatus: resolvedKycStatus,
       recapsCount: recapsList.length,
       activeOperationsCount,
     };
@@ -5667,11 +5780,14 @@ Departamento de Fletamentos
 
           let list = [...recapsList];
 
-          // 1. Consolidación de versiones: si showDraftHistory está apagado, un mismo fixture_id muestra solo la más reciente/final
+          // 1. Consolidación de versiones: un mismo workflow_id o fixture_id + channel_mode muestra solo la más reciente/final
           if (!showDraftHistory) {
             const byFixture = new Map();
             list.forEach((r) => {
-              const key = String(r.fixture_id || r.reference || r.id);
+              const ch = String(r.channel_mode || (r.fixture_id ? 'BROKER' : 'DIRECT')).trim().toUpperCase();
+              const key = r.workflow_id
+                ? `wf:${r.workflow_id}:${ch}`
+                : (r.fixture_id ? `fix:${r.fixture_id}:${ch}` : `id:${r.id}`);
               if (!byFixture.has(key)) {
                 byFixture.set(key, r);
               } else {
@@ -5814,9 +5930,28 @@ Departamento de Fletamentos
               ) : (
                 <div className="space-y-3">
                   {visibleRecaps.map((recap) => {
-                    const isFinal = recap.mode === 'final';
+                    const isFinal = recap.mode === 'final' || recap.is_fixed || recap.status === 'FIXED' || recap.workflow_stage === 'CP_FINAL_ISSUED';
                     const dateLabel = recap.created_at ? new Date(recap.created_at).toLocaleString() : 'Fecha N/D';
                     const isExpanded = expandedRecapIds.has(recap.id);
+
+                    const cpReference = recap.charter_party_number || recap.contract_ref || (recap.channel_mode === 'DIRECT' ? `CP-${String(recap.id).slice(0, 8).toUpperCase()}` : (recap.fixture_id ? `CP-${new Date().getFullYear()}-${recap.fixture_id}` : `REF-${String(recap.id).slice(0, 8)}`));
+                    const isDirect = recap.channel_mode === 'DIRECT' || (!recap.fixture_id && recap.channel_mode !== 'BROKER');
+                    const channelLabel = isDirect ? tPortal('Directo', lang) : tPortal('Bróker', lang);
+
+                    const stage = recap.workflow_stage || (isFinal ? 'CP_FINAL_ISSUED' : 'FINAL_RECAP_SENT_TO_CHARTERER');
+                    let stageLabel = tPortal('Recap Pendiente', lang);
+                    let stageBadgeClass = 'bg-amber-100 text-amber-800 border-amber-300';
+
+                    if (stage === 'CP_FINAL_ISSUED' || isFinal) {
+                      stageLabel = tPortal('FIXED · C/P Definitiva', lang);
+                      stageBadgeClass = 'bg-emerald-100 text-emerald-800 border-emerald-300';
+                    } else if (stage === 'RECAP_ACCEPTED_BY_CHARTERER') {
+                      stageLabel = tPortal('Recap Aceptado', lang);
+                      stageBadgeClass = 'bg-blue-100 text-blue-800 border-blue-300';
+                    } else if (stage === 'CP_SENT_FOR_VERIFICATION') {
+                      stageLabel = tPortal('En Verificación', lang);
+                      stageBadgeClass = 'bg-indigo-100 text-indigo-800 border-indigo-300';
+                    }
 
                     const formattedFreight = (() => {
                       const raw = recap.freight_rate_usd;
@@ -5830,6 +5965,19 @@ Departamento de Fletamentos
                       return tPortal('Pendiente / N/D', lang);
                     })();
 
+                    const vesselDisplay = recap.vessel_name && recap.vessel_name !== 'M/V TBN'
+                      ? (recap.vessel_name.startsWith('M/V ') ? recap.vessel_name : `M/V ${recap.vessel_name}`) + (recap.vessel_imo ? ` (IMO ${recap.vessel_imo})` : '')
+                      : 'M/V TBN (Nominación)';
+
+                    const renderedCpGenconHtml = (recap.charter_party_json?.editorState?.renderedHtml || recap.charter_party_json?.renderedHtml)
+                      ? stabilizeGenconHtml(
+                          recap.charter_party_json?.editorState?.renderedHtml || recap.charter_party_json?.renderedHtml,
+                          recap,
+                          null,
+                          null
+                        )
+                      : '';
+
                     return (
                       <article
                         key={recap.id}
@@ -5838,25 +5986,33 @@ Departamento de Fletamentos
                         {/* Cabecera Limpia de la Tarjeta */}
                         <div className="flex items-center justify-between gap-3 flex-wrap border-b border-slate-100 pb-3">
                           <div className="flex items-center gap-2 flex-wrap">
+                            {/* Badge Estado */}
                             <span
-                              className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 ${
-                                isFinal
-                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                  : 'bg-indigo-100 text-indigo-800 border border-indigo-300'
-                              }`}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 border ${stageBadgeClass}`}
                             >
-                              <i className={`fa-solid ${isFinal ? 'fa-certificate' : 'fa-hourglass-half'}`}></i>
-                              <span>{isFinal ? 'FINAL / FIXED' : 'ON SUBS'}</span>
+                              <i className={`fa-solid ${isFinal ? 'fa-certificate' : (stage === 'RECAP_ACCEPTED_BY_CHARTERER' ? 'fa-check-double' : 'fa-hourglass-half')}`}></i>
+                              <span>{stageLabel}</span>
                             </span>
 
+                            {/* Badge Canal: Directo / Bróker */}
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${
+                                isDirect ? 'bg-teal-50 text-teal-700 border-teal-200' : 'bg-purple-50 text-purple-700 border-purple-200'
+                              }`}
+                            >
+                              {channelLabel}
+                            </span>
+
+                            {/* Referencia C/P */}
                             <span className="text-xs font-mono font-bold text-slate-800">
-                              Ref #{recap.fixture_id || recap.id}
+                              {cpReference}
                             </span>
 
                             <span className="text-slate-300">·</span>
 
+                            {/* Ruta POL -> POD */}
                             <span className="text-xs font-black text-slate-900">
-                              {recap.load_port} &rarr; {recap.discharge_port}
+                              {recap.load_port || 'POL'} &rarr; {recap.discharge_port || 'POD'}
                             </span>
                           </div>
 
@@ -5865,21 +6021,27 @@ Departamento de Fletamentos
                               {dateLabel}
                             </span>
 
-                            {/* Botón Ver texto ▼ / ▲ */}
+                            {/* Botón Ver Charter Party / Recap */}
                             <button
                               type="button"
+                              data-plan-gate-exempt="true"
+                              data-allow-charterer-60="true"
                               onClick={() => toggleRecapExpanded(recap.id)}
                               className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition flex items-center gap-1 cursor-pointer border border-slate-200"
                             >
-                              <span>{isExpanded ? 'Ocultar texto ▲' : 'Ver texto ▼'}</span>
+                              <i className={`fa-solid ${isExpanded ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                              <span>{isExpanded ? tPortal('Ocultar Documento ▲', lang) : tPortal('Ver Charter Party / Recap', lang)}</span>
                             </button>
 
                             {/* Botón Copiar */}
                             <button
                               type="button"
+                              data-plan-gate-exempt="true"
+                              data-allow-charterer-60="true"
                               onClick={() => {
+                                const textToCopy = recap.cp_document_text || recap.recap_text || '';
                                 if (navigator?.clipboard?.writeText) {
-                                  navigator.clipboard.writeText(recap.recap_text);
+                                  navigator.clipboard.writeText(textToCopy);
                                   setCopiedRecapId(recap.id);
                                   setTimeout(() => setCopiedRecapId(null), 2500);
                                 }
@@ -5894,10 +6056,14 @@ Departamento de Fletamentos
                             {/* Botón PDF / Imprimir */}
                             <button
                               type="button"
+                              data-plan-gate-exempt="true"
+                              data-allow-charterer-60="true"
                               onClick={() => {
                                 printCleanGenconDocument({
-                                  text: recap.recap_text,
-                                  title: `SeaCharter Core PRO - Recap #${recap.fixture_id || recap.id}`,
+                                  html: renderedCpGenconHtml || undefined,
+                                  text: recap.cp_document_text || recap.recap_text || '',
+                                  title: `SeaCharter Core PRO - ${cpReference}`,
+                                  workflow: recap,
                                 });
                               }}
                               className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border border-indigo-200 shadow-2xs"
@@ -5930,20 +6096,31 @@ Departamento de Fletamentos
                           <div>
                             <span className="text-[10px] text-slate-400 font-bold uppercase block">{tPortal('Buque Asignado', lang)}</span>
                             <span className="font-bold text-indigo-900 font-mono">
-                              {recap.is_tbn ? 'M/V TBN' : `M/V ${recap.vessel_name || 'Nominado'}${recap.vessel_imo ? ` (IMO ${recap.vessel_imo})` : ''}`}
+                              {vesselDisplay}
                             </span>
                           </div>
                         </div>
 
-                        {/* Visor de Texto del Recap (Solo visible si está desplegado) */}
+                        {/* Visor de Texto del Recap / Charter Party */}
                         {isExpanded && (
                           <div className="pt-2 animate-in fade-in duration-150">
                             <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                              <span>{tPortal('Copia Oficial (Solo Lectura · Sin datos sensibles)', lang)}</span>
+                              <span>{tPortal('Documento Contractual (Solo Lectura · Sin datos sensibles)', lang)}</span>
+                              <span className="font-mono text-slate-500">{cpReference}</span>
                             </div>
-                            <pre className="p-3 bg-slate-900 text-slate-200 rounded-xl text-[11px] font-mono leading-relaxed overflow-x-auto whitespace-pre-wrap max-h-72 overflow-y-auto border border-slate-800">
-                              {recap.recap_text}
-                            </pre>
+                            {renderedCpGenconHtml ? (
+                              <div className="p-3 bg-white text-slate-900 border border-slate-300 rounded-xl max-h-80 overflow-y-auto shadow-inner text-xs">
+                                <div
+                                  className="gencon-rendered-container w-full notranslate"
+                                  translate="no"
+                                  dangerouslySetInnerHTML={{ __html: renderedCpGenconHtml }}
+                                />
+                              </div>
+                            ) : (
+                              <pre className="p-3 bg-slate-900 text-slate-200 rounded-xl text-[11px] font-mono leading-relaxed overflow-x-auto whitespace-pre-wrap max-h-72 overflow-y-auto border border-slate-800">
+                                {recap.cp_document_text || recap.recap_text}
+                              </pre>
+                            )}
                           </div>
                         )}
                       </article>

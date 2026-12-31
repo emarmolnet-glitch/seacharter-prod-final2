@@ -215,30 +215,45 @@ export function sanitizeRecapForPortal(recap: any, role: 'charterer' | 'owner' =
     filteredText = filteredText.replace(/(CHARTERERS:\s*[^\n|(]+)(?:\([^\n)]+\))?(?:\|[^\n]+)?/gi, '$1');
   }
 
+  const vName = recap.vessel_name || recap.linked_vessel_name || recap.final_recap_json?.vesselName || recap.owner_proposal_json?.vesselName || null;
+  const vImo = recap.vessel_imo || recap.linked_vessel_imo || recap.final_recap_json?.vesselImo || recap.owner_proposal_json?.vesselImo || null;
+  const isFinalStage = recap.workflow_stage === 'CP_FINAL_ISSUED' || recap.mode === 'final' || recap.is_fixed || recap.status === 'FIXED';
+  const chMode = recap.channel_mode || (recap.fixture_id ? 'BROKER' : 'DIRECT');
+  const cpNumber = recap.charter_party_number || recap.contract_ref || (chMode === 'DIRECT' ? `CP-${String(recap.id).slice(0, 8).toUpperCase()}` : (recap.fixture_id ? `CP-${new Date().getFullYear()}-${recap.fixture_id}` : null));
+
   return {
     id: recap.id || `recap_${recap.fixture_id || 'FX'}_${Date.now()}`,
-    fixture_id: recap.fixture_id || recap.fixtureId,
-    mode: recap.mode || 'on_subs',
+    fixture_id: recap.fixture_id || recap.fixtureId || null,
+    charter_party_number: cpNumber,
+    channel_mode: chMode,
+    workflow_stage: recap.workflow_stage || (isFinalStage ? 'CP_FINAL_ISSUED' : 'FINAL_RECAP_SENT_TO_CHARTERER'),
+    mode: isFinalStage ? 'final' : 'on_subs',
+    is_fixed: isFinalStage,
+    status: isFinalStage ? 'FIXED' : 'ON_SUBS',
     created_at: recap.created_at || recap.createdAt || new Date().toISOString(),
     trigger_type: recap.trigger_type || recap.triggerType || 'manual',
-    load_port: recap.load_port || recap.loadPort,
-    discharge_port: recap.discharge_port || recap.dischargePort,
-    cargo_type: recap.cargo_type || recap.cargoType,
-    quantity_mt: Number(recap.quantity_mt || recap.quantityMt) || 0,
-    freight_rate_usd: recap.freight_rate_usd != null ? recap.freight_rate_usd : recap.freightRateUsd,
+    load_port: recap.load_port || recap.pol_name || recap.charterer_details_json?.pol || recap.final_recap_json?.pol,
+    discharge_port: recap.discharge_port || recap.pod_name || recap.charterer_details_json?.pod || recap.final_recap_json?.pod,
+    cargo_type: recap.cargo_type || recap.cargo_product || recap.charterer_details_json?.cargoProduct || recap.final_recap_json?.cargo,
+    quantity_mt: Number(recap.quantity_mt || recap.cargo_qty_mt || recap.charterer_details_json?.cargoQtyMt || recap.final_recap_json?.quantity) || 0,
+    freight_rate_usd: recap.freight_rate_usd != null ? recap.freight_rate_usd : (recap.final_recap_json?.freightRateUsd ?? recap.owner_proposal_json?.freightRateUsd ?? recap.freightRateUsd),
     rate_basis: recap.rate_basis || recap.rateBasis || 'USD/MT',
-    freight_terms: recap.freight_terms || recap.freightTerms,
-    vessel_name: recap.vessel_name || recap.vesselName,
-    vessel_imo: recap.vessel_imo || recap.vesselImo,
-    is_tbn: Boolean(recap.is_tbn || recap.isTbn),
-    charterer_cargo_id: recap.charterer_cargo_id || recap.chartererCargoId || recap.cargo_inquiry_id,
-    charterer_company_name: isCharterer
-      ? (recap.charterer_company_name || recap.chartererCompanyName || 'Cargador Directo Verificado')
-      : 'Cargador Directo Verificado',
+    freight_terms: recap.freight_terms || recap.final_recap_json?.freightTerms || recap.freightTerms || 'FIOST',
+    vessel_name: vName || 'M/V TBN',
+    vessel_imo: vImo,
+    is_tbn: !vName,
+    charterer_cargo_id: recap.charterer_cargo_id || recap.chartererCargoId || recap.cargo_inquiry_id || recap.inquiry_id,
+    charterer_company_name: recap.charterer_company_name ||
+      recap.chartererCompanyName ||
+      recap.client_company ||
+      recap.charterer_details_json?.companyName ||
+      'Cargador Directo Verificado',
     owner_name: isOwner
       ? (recap.owner_name || recap.ownerName || 'Armador Verificado')
       : 'Armador Verificado',
     recap_text: filteredText.trim(),
+    cp_document_text: recap.cp_document_text || '',
+    charter_party_json: recap.charter_party_json || null,
     commission_pct: undefined,
     estimated_comm_usd: undefined,
     notes: undefined,
@@ -383,6 +398,7 @@ export default async (request: Request, _context: Context) => {
     if (request.method === 'GET' && isAuthMe) {
       const subStatus = session.subscriptionStatus || 'ACTIVE';
       const trialEndsAt = session.trialEndsAt ? new Date(session.trialEndsAt).toISOString() : null;
+      const effectivePlanTier = session.planTier || (session.orgType === 'CHARTERER' ? 'CHARTERER_60' : session.orgType);
 
       return Response.json({
         success: true,
@@ -396,7 +412,11 @@ export default async (request: Request, _context: Context) => {
           id: session.organizationId,
           name: session.orgName,
           orgType: session.orgType,
+          org_type: session.orgType,
           subscriptionStatus: subStatus,
+          subscription_status: subStatus,
+          planTier: effectivePlanTier,
+          plan_tier: effectivePlanTier,
           trialEndsAt,
           vettingStatus: session.vettingStatus,
         },
@@ -405,6 +425,9 @@ export default async (request: Request, _context: Context) => {
           organizationId: session.organizationId,
           role: session.role,
           subscriptionStatus: subStatus,
+          subscription_status: subStatus,
+          planTier: effectivePlanTier,
+          plan_tier: effectivePlanTier,
           trialEndsAt,
         }
       }, {
@@ -422,7 +445,8 @@ export default async (request: Request, _context: Context) => {
         SELECT 
           id, name, org_type, subscription_status, trial_ends_at,
           databridge_company_id, tax_id_vat, country_code, fiscal_address,
-          contact_email, kyc_level, kyc_status, kyc_valid_until, vetting_status
+          contact_email, kyc_level, kyc_status, kyc_valid_until, vetting_status,
+          plan_tier
         FROM organizations
         WHERE id = $1;
       `, [targetChartererOrgId]);
@@ -542,6 +566,9 @@ export default async (request: Request, _context: Context) => {
         availableChartererOrgs = listRes.rows;
       }
 
+      const rawPlanTier = org.plan_tier ? String(org.plan_tier).trim().toUpperCase() : null;
+      const effectivePlanTier = rawPlanTier === 'CHARTERER_PRO' ? 'CHARTERER_PRO' : 'CHARTERER_60';
+
       return Response.json({
         success: true,
         company: {
@@ -558,11 +585,16 @@ export default async (request: Request, _context: Context) => {
           kycValidUntil: org.kyc_valid_until,
           vettingStatus: org.vetting_status,
           subscriptionStatus: org.subscription_status,
+          planTier: effectivePlanTier,
+          plan_tier: effectivePlanTier,
         },
         organization: {
           id: org.id,
           name: org.name,
           orgType: org.org_type,
+          org_type: org.org_type,
+          planTier: effectivePlanTier,
+          plan_tier: effectivePlanTier,
         },
         capabilities: sanitizedCapabilities,
         synced: isSynced,
@@ -868,38 +900,32 @@ export default async (request: Request, _context: Context) => {
         console.warn('[charterer-portal] Fallback silencioso en consulta a DataBridge broker-fixtures:', err);
       }
 
-      // Sincronización de Historial de Recaps para Cargador (filtrados sin comisiones ni contactos cruzados)
+      // Sincronización de Historial de Recaps para Cargador (Zero-Leak desde PostgreSQL local)
       let portalRecaps: any[] = [];
-      try {
-        const queryCargoId = singleInquiryId || (inquiries.length === 1 ? inquiries[0]?.id : null);
-        let upstreamRecapsUrl = `${apiOrigin}/api/broker-fixtures?viewer=charterer`;
-        if (queryCargoId) {
-          upstreamRecapsUrl += `&chartererCargoId=${encodeURIComponent(queryCargoId)}`;
-        }
-        let recapsRes = await fetch(upstreamRecapsUrl, {
-          method: 'GET',
-          headers: bridgeHeaders,
-          signal: AbortSignal.timeout(2500),
-        }).catch(() => null);
+      if (targetChartererOrgId) {
+        try {
+          const frRes = await pool.query(`
+            SELECT fr.*,
+                   ci.pol_name, ci.pod_name, ci.cargo_product, ci.cargo_qty_mt, ci.freight_terms,
+                   bf.cargo_route_id, bf.contract_ref, bf.client_company, bf.linked_vessel_name, bf.linked_vessel_imo
+            FROM fixture_recaps fr
+            JOIN cargo_inquiries ci ON fr.inquiry_id = ci.id
+            LEFT JOIN broker_fixtures bf ON fr.fixture_id::text = bf.id::text
+            WHERE ci.charterer_org_id = $1
+              AND fr.workflow_stage = ANY(ARRAY['FINAL_RECAP_SENT_TO_CHARTERER'::text, 'RECAP_ACCEPTED_BY_CHARTERER'::text, 'CP_SENT_FOR_VERIFICATION'::text, 'CP_FINAL_ISSUED'::text])
+            ORDER BY fr.updated_at DESC, fr.id DESC
+            LIMIT 50;
+          `, [targetChartererOrgId]);
 
-        // Fallback silencioso a /recaps solo si hiciera falta
-        if (!recapsRes || !recapsRes.ok) {
-          recapsRes = await fetch(`${apiOrigin}/api/broker-fixtures/recaps?viewer=charterer`, {
-            method: 'GET',
-            headers: bridgeHeaders,
-            signal: AbortSignal.timeout(2000),
-          }).catch(() => null);
+          for (const row of frRes.rows || []) {
+            const sanitized = sanitizeRecapForPortal(row, 'charterer');
+            if (sanitized && sanitized.id) {
+              portalRecaps.push(sanitized);
+            }
+          }
+        } catch (dbErr) {
+          console.warn('[charterer-portal] Note querying fixture_recaps for charterer:', dbErr);
         }
-
-        if (recapsRes && recapsRes.ok) {
-          const recapsData = await recapsRes.json().catch(() => ({}));
-          const rawList = Array.isArray(recapsData.recaps)
-            ? recapsData.recaps
-            : (Array.isArray(recapsData.recap_history) ? recapsData.recap_history : (Array.isArray(recapsData.fixtures) ? recapsData.fixtures.flatMap((f: any) => f.recaps || f.recap_history || []).filter(Boolean) : []));
-          portalRecaps = rawList.map((r: any) => sanitizeRecapForPortal(r, 'charterer')).filter(Boolean);
-        }
-      } catch (err) {
-        console.warn('[charterer-portal] Fallback silencioso en consulta de recaps a DataBridge:', err);
       }
 
       return Response.json({

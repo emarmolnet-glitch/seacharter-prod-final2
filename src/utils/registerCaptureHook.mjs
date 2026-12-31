@@ -263,10 +263,23 @@ export function showAlreadyLoggedInNotice(params = {}) {
 /**
  * Redirige al portal correspondiente al rol especificado y aplica los candados de rol.
  */
-export function navigateToRolePortal(role) {
+export function navigateToRolePortal(role, explicitPlanTier, explicitOrgType) {
   if (typeof window === 'undefined') return;
   const rawRole = String(role || '').trim().toUpperCase();
   const targetRole = sanitizeRole(role);
+  const effectivePlanTier = String(
+    explicitPlanTier ||
+    window.__seacharter_plan_tier ||
+    (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('seacharter_plan_tier') : '') ||
+    (typeof localStorage !== 'undefined' ? localStorage.getItem('seacharter_plan_tier') : '') ||
+    ''
+  ).trim().toUpperCase();
+  const effectiveOrgType = String(
+    explicitOrgType ||
+    (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('seacharter_org_type') : '') ||
+    (typeof localStorage !== 'undefined' ? localStorage.getItem('seacharter_org_type') : '') ||
+    ''
+  ).trim().toUpperCase();
 
   try {
     if (targetRole === 'OWNER') {
@@ -293,38 +306,93 @@ export function navigateToRolePortal(role) {
       if (typeof window.switchTab === 'function') window.switchTab('OWNER');
       if (typeof window.applyRoleAndPlanRestrictions === 'function') window.applyRoleAndPlanRestrictions();
     } else if (rawRole === 'AGENT' || rawRole === 'PORT_AGENT' || targetRole === 'AGENT' || targetRole === 'CHARTERER') {
-      // Consignatarios, Agentes Portuarios y Cargadores en Trial quedan estrictamente anclados en Modo Cargador 60€
-      if (typeof window.setAccountRoleLock === 'function') window.setAccountRoleLock('charterer');
-      if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(true);
-      if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('charterer');
+      const isAgent = rawRole === 'AGENT' || rawRole === 'PORT_AGENT' || targetRole === 'AGENT' || effectiveOrgType === 'AGENT' || effectiveOrgType === 'PORT_AGENT';
+      const isChartererPro = !isAgent && targetRole === 'CHARTERER' && effectivePlanTier === 'CHARTERER_PRO';
 
-      try {
-        sessionStorage.setItem('seacharter_access_mode', 'CHARTERER_60');
-        localStorage.setItem('seacharter_access_mode', 'CHARTERER_60');
-        sessionStorage.setItem('seacharter_account_role', 'charterer');
-        localStorage.setItem('seacharter_account_role', 'charterer');
-        sessionStorage.setItem('seacharter_charterer_plan', 'BASIC');
-        localStorage.setItem('seacharter_charterer_plan', 'BASIC');
-        sessionStorage.setItem('seacharter_user_role', rawRole || targetRole);
-        localStorage.setItem('seacharter_user_role', rawRole || targetRole);
-        window.__seacharter_charterer_plan = 'BASIC';
-        document.body?.classList?.add('mode-charterer-60');
-      } catch (_) {}
+      if (isChartererPro) {
+        // Cargador PRO (350€/mes): Acceso total sin restricciones de paywall
+        if (typeof window.setAccountRoleLock === 'function') window.setAccountRoleLock('charterer');
+        if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(false);
+        if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('charterer');
 
-      // Asegurar ocultación inmediata del conmutador OWN / CHR / BRK y menú superadmin
-      const switcher = document.getElementById('global-view-mode-switch');
-      if (switcher) {
-        switcher.style.setProperty('display', 'none', 'important');
-        switcher.classList.add('hidden');
+        try {
+          sessionStorage.setItem('seacharter_plan_tier', 'CHARTERER_PRO');
+          localStorage.setItem('seacharter_plan_tier', 'CHARTERER_PRO');
+          sessionStorage.setItem('seacharter_charterer_plan', 'PRO');
+          localStorage.setItem('seacharter_charterer_plan', 'PRO');
+          sessionStorage.setItem('seacharter_access_mode', 'FULL');
+          localStorage.setItem('seacharter_access_mode', 'FULL');
+          sessionStorage.setItem('seacharter_account_role', 'charterer');
+          localStorage.setItem('seacharter_account_role', 'charterer');
+          sessionStorage.setItem('seacharter_user_role', 'CHARTERER');
+          localStorage.setItem('seacharter_user_role', 'CHARTERER');
+          window.__seacharter_plan_tier = 'CHARTERER_PRO';
+          window.__seacharter_charterer_plan = 'PRO';
+
+          const p60ResidualKeys = [
+            'seacharter_charterer_60',
+            'seacharter_plan_60',
+            'seacharter_access_mode_60',
+            'seacharter_superadmin_explicit_plan60'
+          ];
+          for (const k of p60ResidualKeys) {
+            sessionStorage.removeItem(k);
+            localStorage.removeItem(k);
+          }
+          document.body?.classList?.remove('mode-charterer-60');
+        } catch (_) {}
+
+        if (typeof window.syncChartererPlanState === 'function') {
+          window.syncChartererPlanState('CHARTERER_PRO', 'CHARTERER', explicitOrgType || 'CHARTERER');
+        }
+
+        const switcher = document.getElementById('global-view-mode-switch');
+        if (switcher) {
+          switcher.style.setProperty('display', 'none', 'important');
+          switcher.classList.add('hidden');
+        }
+        const superSwitcher = document.getElementById('superadmin-role-switcher');
+        if (superSwitcher) {
+          superSwitcher.style.setProperty('display', 'none', 'important');
+          superSwitcher.classList.add('hidden');
+        }
+
+        if (typeof window.switchTab === 'function') window.switchTab('SHIPPER');
+        if (typeof window.applyRoleAndPlanRestrictions === 'function') window.applyRoleAndPlanRestrictions();
+      } else {
+        // Consignatarios, Agentes Portuarios y Cargadores en Trial/Básico quedan estrictamente anclados en Modo Cargador 60€
+        if (typeof window.setAccountRoleLock === 'function') window.setAccountRoleLock('charterer');
+        if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(true);
+        if (typeof window.setGlobalViewMode === 'function') window.setGlobalViewMode('charterer');
+
+        try {
+          sessionStorage.setItem('seacharter_access_mode', 'CHARTERER_60');
+          localStorage.setItem('seacharter_access_mode', 'CHARTERER_60');
+          sessionStorage.setItem('seacharter_account_role', 'charterer');
+          localStorage.setItem('seacharter_account_role', 'charterer');
+          sessionStorage.setItem('seacharter_charterer_plan', 'BASIC');
+          localStorage.setItem('seacharter_charterer_plan', 'BASIC');
+          sessionStorage.setItem('seacharter_user_role', rawRole || targetRole);
+          localStorage.setItem('seacharter_user_role', rawRole || targetRole);
+          window.__seacharter_charterer_plan = 'BASIC';
+          document.body?.classList?.add('mode-charterer-60');
+        } catch (_) {}
+
+        // Asegurar ocultación inmediata del conmutador OWN / CHR / BRK y menú superadmin
+        const switcher = document.getElementById('global-view-mode-switch');
+        if (switcher) {
+          switcher.style.setProperty('display', 'none', 'important');
+          switcher.classList.add('hidden');
+        }
+        const superSwitcher = document.getElementById('superadmin-role-switcher');
+        if (superSwitcher) {
+          superSwitcher.style.setProperty('display', 'none', 'important');
+          superSwitcher.classList.add('hidden');
+        }
+
+        if (typeof window.switchTab === 'function') window.switchTab('SHIPPER');
+        if (typeof window.applyRoleAndPlanRestrictions === 'function') window.applyRoleAndPlanRestrictions();
       }
-      const superSwitcher = document.getElementById('superadmin-role-switcher');
-      if (superSwitcher) {
-        superSwitcher.style.setProperty('display', 'none', 'important');
-        superSwitcher.classList.add('hidden');
-      }
-
-      if (typeof window.switchTab === 'function') window.switchTab('SHIPPER');
-      if (typeof window.applyRoleAndPlanRestrictions === 'function') window.applyRoleAndPlanRestrictions();
     } else if (targetRole === 'SUPER_ADMIN' || rawRole === 'SUPER_ADMIN' || rawRole === 'ADMIN') {
       if (typeof window.setCharterer60Mode === 'function') window.setCharterer60Mode(false);
       if (typeof window.setAccountRoleLock === 'function') window.setAccountRoleLock('super_admin');
@@ -1210,6 +1278,9 @@ export async function handleRegisterFormSubmit(e) {
       window.resetActiveVoyageAndMapState({ clearUrl: true });
     }
 
+    const planTier = String(data.organization?.planTier || data.organization?.plan_tier || data.session?.planTier || data.session?.plan_tier || '').trim().toUpperCase();
+    const orgType = String(data.organization?.orgType || data.organization?.org_type || '').trim().toUpperCase();
+
     const storageMap = {
       seacharter_user_id: userId,
       seacharter_organization_id: orgId,
@@ -1220,8 +1291,9 @@ export async function handleRegisterFormSubmit(e) {
       seacharter_account_role: userRole,
       seacharter_email: userEmail,
       seacharter_user_email: userEmail,
-      seacharter_access_mode: userRole,
+      seacharter_access_mode: userRole === 'CHARTERER' && planTier === 'CHARTERER_PRO' ? 'FULL' : userRole,
       seacharter_subscription_status: subStatus,
+      seacharter_plan_tier: planTier,
       userId: userId,
       organizationId: orgId,
       orgName: orgName,
@@ -1229,8 +1301,12 @@ export async function handleRegisterFormSubmit(e) {
       email: userEmail,
       user_role: userRole,
       account_role: userRole,
-      access_mode: userRole,
+      access_mode: userRole === 'CHARTERER' && planTier === 'CHARTERER_PRO' ? 'FULL' : userRole,
     };
+    if (orgType) storageMap.seacharter_org_type = orgType;
+    if (userRole === 'CHARTERER' && planTier === 'CHARTERER_PRO') {
+      storageMap.seacharter_charterer_plan = 'PRO';
+    }
     if (trialEndsAt) storageMap.seacharter_trial_ends_at = trialEndsAt;
     if (isOwnerTrial || isTrial15) storageMap.seacharter_trial_days = '15';
 
@@ -1247,8 +1323,12 @@ export async function handleRegisterFormSubmit(e) {
       }
     } catch (_) {}
 
+    if (typeof window !== 'undefined' && typeof window.syncChartererPlanState === 'function') {
+      try { window.syncChartererPlanState(planTier, userRole, orgType); } catch (_) {}
+    }
+
     // 1. Aterrizar estrictamente en el portal/pestaña correspondiente ANTES de abrir el gate
-    navigateToRolePortal(userRole);
+    navigateToRolePortal(userRole, planTier, orgType);
 
     // 2. Actualizar window.currentUser y disparar hidratación
     if (typeof window !== 'undefined') {
@@ -1422,6 +1502,9 @@ export async function handleLoginFormSubmit(e) {
       } catch (_) {}
     }
 
+    const planTier = String(data.organization?.planTier || data.organization?.plan_tier || data.session?.planTier || data.session?.plan_tier || '').trim().toUpperCase();
+    const orgType = String(data.organization?.orgType || data.organization?.org_type || '').trim().toUpperCase();
+
     // Resetear mapa, ruta y expediente previo antes de hidratar nueva cuenta registrada
     if (typeof window !== 'undefined' && typeof window.resetActiveVoyageAndMapState === 'function') {
       window.resetActiveVoyageAndMapState({ clearUrl: true });
@@ -1437,8 +1520,9 @@ export async function handleLoginFormSubmit(e) {
       seacharter_account_role: isSuperAdmin ? 'super_admin' : effectiveRole.toLowerCase(),
       seacharter_email: userEmail,
       seacharter_user_email: userEmail,
-      seacharter_access_mode: isSuperAdmin ? 'FULL' : effectiveRole,
+      seacharter_access_mode: isSuperAdmin ? 'FULL' : (effectiveRole === 'CHARTERER' && planTier === 'CHARTERER_PRO' ? 'FULL' : effectiveRole),
       seacharter_subscription_status: effectiveSubStatus,
+      seacharter_plan_tier: planTier,
       userId: userId,
       organizationId: orgId,
       orgName: effectiveOrgName,
@@ -1446,10 +1530,30 @@ export async function handleLoginFormSubmit(e) {
       email: userEmail,
       user_role: effectiveRole,
       account_role: isSuperAdmin ? 'super_admin' : effectiveRole.toLowerCase(),
-      access_mode: isSuperAdmin ? 'FULL' : effectiveRole,
+      access_mode: isSuperAdmin ? 'FULL' : (effectiveRole === 'CHARTERER' && planTier === 'CHARTERER_PRO' ? 'FULL' : effectiveRole),
     };
+    if (orgType) storageMap.seacharter_org_type = orgType;
+    if (data.organization?.kycStatus || data.organization?.kyc_status) {
+      storageMap.seacharter_kyc_status = data.organization.kycStatus || data.organization.kyc_status;
+    }
+    if (data.organization?.kycLevel !== undefined || data.organization?.kyc_level !== undefined) {
+      storageMap.seacharter_kyc_level = String(data.organization.kycLevel ?? data.organization.kyc_level);
+    }
+    if (effectiveRole === 'CHARTERER' && planTier === 'CHARTERER_PRO') {
+      storageMap.seacharter_charterer_plan = 'PRO';
+    }
     if (trialEndsAt) storageMap.seacharter_trial_ends_at = trialEndsAt;
     if (isOwnerTrial) storageMap.seacharter_trial_days = '15';
+
+    // Evitar que queden identificadores residuales de organizaciones de sesiones previas
+    if (!orgId) {
+      try {
+        sessionStorage.removeItem('seacharter_organization_id');
+        localStorage.removeItem('seacharter_organization_id');
+        sessionStorage.removeItem('organizationId');
+        localStorage.removeItem('organizationId');
+      } catch (_) {}
+    }
 
     try {
       if (typeof sessionStorage !== 'undefined') {
@@ -1478,16 +1582,40 @@ export async function handleLoginFormSubmit(e) {
       }
     } catch (_) {}
 
-    // Limpiar CHARTERER_60 salvo que sea plan básico 60€
-    const isPlan60 = subStatus === 'BASIC_60';
-    if (!isPlan60) {
+    // Si es Cargador PRO, limpiar explícitamente cualquier residuo de modo 60€
+    if (effectiveRole === 'CHARTERER' && planTier === 'CHARTERER_PRO') {
       if (typeof window !== 'undefined' && typeof window.setCharterer60Mode === 'function') {
         window.setCharterer60Mode(false);
       }
       try {
-        sessionStorage.removeItem('seacharter_access_mode_60');
+        const p60ResidualKeys = [
+          'seacharter_charterer_60',
+          'seacharter_plan_60',
+          'seacharter_access_mode_60',
+          'seacharter_superadmin_explicit_plan60'
+        ];
+        for (const k of p60ResidualKeys) {
+          sessionStorage.removeItem(k);
+          localStorage.removeItem(k);
+        }
         document.body?.classList?.remove('mode-charterer-60');
       } catch (_) {}
+    } else {
+      // Limpiar CHARTERER_60 salvo que sea plan básico 60€
+      const isPlan60 = subStatus === 'BASIC_60';
+      if (!isPlan60) {
+        if (typeof window !== 'undefined' && typeof window.setCharterer60Mode === 'function') {
+          window.setCharterer60Mode(false);
+        }
+        try {
+          sessionStorage.removeItem('seacharter_access_mode_60');
+          document.body?.classList?.remove('mode-charterer-60');
+        } catch (_) {}
+      }
+    }
+
+    if (typeof window !== 'undefined' && typeof window.syncChartererPlanState === 'function') {
+      try { window.syncChartererPlanState(planTier, effectiveRole, orgType); } catch (_) {}
     }
 
     // 1. Aterrizar y activar Modo Cargador 60€ / candados antes de desactivar el muro
@@ -1506,7 +1634,7 @@ export async function handleLoginFormSubmit(e) {
         }
       }
     } else {
-      navigateToRolePortal(userRole);
+      navigateToRolePortal(userRole, planTier, orgType);
     }
 
     // 2. Hidratación de sesión

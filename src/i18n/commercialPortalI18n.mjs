@@ -242,6 +242,8 @@ export const COMMERCIAL_PORTAL_TRANSLATIONS = {
   // 2. SHIPPER PORTAL WORKSPACE (ShipperPortalWorkspace.jsx)
   // =========================================================================
   "Portal del Cargador & Fletador": "Charterer & Shipper Portal",
+  "Cargador Básico (60€)": "Basic Charterer (60€)",
+  "Cargador PRO (350€)": "Charterer PRO (350€)",
   "Mis Cargas & Respuestas": "My Cargoes & Quotes",
   "📦 Mis Cargas & Respuestas": "📦 My Cargoes & Quotes",
   "Mi Expediente KYC": "My KYC Dossier",
@@ -402,6 +404,18 @@ export const COMMERCIAL_PORTAL_TRANSLATIONS = {
   "📋 Ver Ficha Técnica": "📋 Technical Specs",
   "Ficha Técnica del Buque": "Vessel Technical Specs",
   "Ficha Técnica (Modo Ciego)": "Technical Specs (Blind Mode)",
+
+  // Historial de Recaps
+  "Asistente IA MADRE (Exclusivo Plan Cargador PRO)": "MADRE AI Assistant (Charterer PRO Exclusive)",
+  "Ver Charter Party / Recap": "View Charter Party / Recap",
+  "Ocultar Documento ▲": "Hide Document ▲",
+  "Documento Contractual (Solo Lectura · Sin datos sensibles)": "Contractual Document (Read-Only · Zero-Leak)",
+  "Directo": "Direct",
+  "Bróker": "Broker",
+  "FIXED · C/P Definitiva": "FIXED · Final C/P",
+  "Recap Aceptado": "Recap Accepted",
+  "En Verificación": "Under Verification",
+  "Recap Pendiente": "Recap Pending",
 
   // Checklist & Decisión del Cargador
   "Checklist & Decisión": "Checklist & Decision",
@@ -1003,6 +1017,8 @@ export const COMMERCIAL_PORTAL_FR_TRANSLATIONS = {
   // =========================================================================
   "PORTAL DEL CARGADOR": "PORTAIL AFFRÉTEUR",
   "Portal del Cargador": "Portail Affréteur",
+  "Cargador Básico (60€)": "Affréteur de base (60 €)",
+  "Cargador PRO (350€)": "Affréteur PRO (350 €)",
   "OPERATIVA CARGADOR": "OPÉRATION AFFRÉTEUR",
   "Operativa Cargador": "Opération Affréteur",
   "FONCTIONNEMENT DU CHARGEUR": "OPÉRATION AFFRÉTEUR",
@@ -1017,6 +1033,16 @@ export const COMMERCIAL_PORTAL_FR_TRANSLATIONS = {
   "Historial de Recaps": "Historique des Recaps",
   "Histórico Recaps": "Historique des Recaps",
   "Historial de Recaps Oficiales": "Historique des Recaps Officiels",
+  "Asistente IA MADRE (Exclusivo Plan Cargador PRO)": "Assistant IA MADRE (Exclusif Affréteur PRO)",
+  "Ver Charter Party / Recap": "Voir Charter Party / Recap",
+  "Ocultar Documento ▲": "Masquer le Document ▲",
+  "Documento Contractual (Solo Lectura · Sin datos sensibles)": "Document Contractuel (Lecture Seule · Confidentiel)",
+  "Directo": "Direct",
+  "Bróker": "Courtier",
+  "FIXED · C/P Definitiva": "FIXED · C/P Définitive",
+  "Recap Aceptado": "Recap Accepté",
+  "En Verificación": "En Cours de Vérification",
+  "Recap Pendiente": "Recap En Attente",
   "Récapituler l'historique": "Historique des Recaps",
   "MÓDULOS CORE & MERCADO": "MODULES CORE & MARCHÉ",
   "Reporte de Mercado": "Rapport de Marché",

@@ -507,6 +507,7 @@ export const organizations = pgTable('organizations', {
   subscriptionStatus: text('subscription_status').default('TRIAL').notNull(), // 'TRIAL', 'ACTIVE', 'PAST_DUE', 'CANCELED'
   trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
   stripeCustomerId: text('stripe_customer_id'),
+  planTier: text('plan_tier'),
   vettingStatus: text('vetting_status').default('PENDING').notNull(), // 'PENDING', 'VERIFIED', 'FLAGGED'
   databridgeCompanyId: integer('databridge_company_id'),
   taxIdVat: text('tax_id_vat'),

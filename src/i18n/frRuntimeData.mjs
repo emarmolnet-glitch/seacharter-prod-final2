@@ -541,6 +541,7 @@ export const SUPPLEMENTAL_FR_DICT = {
   "Carga u orden archivada / descartada de la mesa": "Charger ou commander classé/rejeté de la table",
   "Cargador (CHR)": "Affréteur (CHR)",
   "Cargador Básico (60€)": "Affréteur de base (60 €)",
+  "Cargador PRO (350€)": "Affréteur PRO (350 €)",
   "Cargador Directo con Verificación KYC Completada": "Affréteur direct avec vérification KYC terminée",
   "Cargador Solicitó Enmiendas al Fixture Recap Definitivo": "Charger a demandé des modifications au récapitulatif final du match",
   "Cargador Verificado Nivel PRO — Máxima Prioridad de Asignación": "Affréteur vérifié de niveau PRO – Priorité d’affectation la plus élevée",
