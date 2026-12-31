@@ -2593,6 +2593,8 @@ export function GlobalMadreDrawer({
       if (typeof window.ocultarAvisoCabeceraMadre === 'function') {
         window.ocultarAvisoCabeceraMadre();
       }
+      const badgeEl = typeof document !== 'undefined' ? document.getElementById('madre-topbar-badge') : null;
+      if (badgeEl) badgeEl.style.display = 'none';
     }
   }, [isMadreOpen]);
 
@@ -2673,12 +2675,14 @@ export function GlobalMadreDrawer({
     // en el botón de su avatar en el Header o si invoca el sistema mediante el Wake Word por voz.
     // Nunca debe reaccionar abriéndose solo tras terminar un cálculo o estimación en SeaCharter.
     const handleOpen = (e) => {
-      if (e?.detail?.fromCalculation || e?.fromCalculation) {
-        console.warn('[MADRE] Apertura automática por cálculo bloqueada según directriz de gobernanza.');
+      if (e?.detail?.fromCalculation || e?.fromCalculation || e?.detail?.fromHydration || e?.fromHydration) {
+        console.warn('[MADRE] Apertura automática por cálculo/hidratación bloqueada según directriz de gobernanza.');
         return;
       }
       setIsMadreOpen(true);
       setIsExpanded(true);
+      const badgeEl = typeof document !== 'undefined' ? document.getElementById('madre-topbar-badge') : null;
+      if (badgeEl) badgeEl.style.display = 'none';
     };
 
     const handleWakeWord = () => {

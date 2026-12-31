@@ -1017,3 +1017,270 @@ test('15. Reconocimiento robusto de roles: obtenerSesionRolActivo reconoce sigla
     else delete globalThis.window.chartererOrgId;
   }
 });
+
+test('16. Blindaje Proactivo de PDAs: Baseline silencioso de arranque con PDAs históricas (Nashco / Marmedsa) y filtrado estricto post-login', async () => {
+  const {
+    evaluarYNotificarPdasBroker,
+    resetSessionAndHydrationForTests,
+    cargarAnnouncedPdaIds,
+    announcedPdaIds,
+    ANNOUNCED_PDA_IDS_STORAGE_KEY,
+    getInitialHydrationState,
+    getSessionStartedAt,
+    setSessionStartedAt
+  } = await import('../src/utils/madreProactiveBridge.js');
+
+  const storageMap = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => storageMap.get(k) || null,
+    setItem: (k, v) => storageMap.set(k, String(v)),
+    removeItem: (k) => storageMap.delete(k),
+    clear: () => storageMap.clear()
+  };
+
+  let madreChatCalls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (url.includes('madre-chat')) {
+      madreChatCalls.push(JSON.parse(opts.body));
+      return {
+        ok: true,
+        json: async () => ({
+          voiceSummary: 'Nueva cotización de PDA recibida para el puerto de Valencia.',
+          respuesta: 'Se ha recibido una nueva cotización oficial de PDA.'
+        })
+      };
+    }
+    return { ok: true, arrayBuffer: async () => new ArrayBuffer(1) };
+  };
+
+  // Mock DOM con botón de MADRE y badge
+  const createdElements = [];
+  const oldDoc = globalThis.document;
+  globalThis.document = {
+    ...baseDocument,
+    getElementById(id) {
+      return createdElements.find(el => el.id === id) || null;
+    },
+    createElement(tag) {
+      const el = {
+        tagName: tag,
+        id: '',
+        style: {},
+        classList: { add() {}, remove() {}, contains() { return false; } },
+        setAttribute() {},
+        appendChild(child) { createdElements.push(child); },
+        remove() {}
+      };
+      createdElements.push(el);
+      return el;
+    },
+    body: {
+      ...baseDocument.body,
+      appendChild(el) { createdElements.push(el); }
+    }
+  };
+
+  try {
+    const sessionTime = Date.now();
+    resetSessionAndHydrationForTests(sessionTime);
+    madreChatCalls = [];
+
+    // Verificación de estado inicial antes del primer fetch
+    const initialHydration = getInitialHydrationState();
+    assert.equal(initialHydration.isInitialHydration, true, 'isInitialHydration debe ser true al arrancar sesión');
+    assert.equal(initialHydration.hasCompletedInitialSync, false, 'hasCompletedInitialSync debe ser false antes de la primera sincronización');
+
+    // Fixtures con 2 PDAs históricas ya existentes en BD (ej. Nashco en Sfax y Marmedsa en Tarragona)
+    const fixtureNashcoSfax = {
+      id: 'fix-sfax-001',
+      reference: 'RDM/2026-SFAX',
+      load_port: 'Sfax',
+      discharge_port: 'Tarragona',
+      timeline_events_json: [
+        {
+          type: 'PDA_QUOTE_SUBMITTED',
+          id: 'pda-nashco-sfax-101',
+          agency_name: 'Nashco Agency Sfax',
+          port: 'Sfax',
+          port_role: 'POL',
+          total_pda_usd: 8500,
+          submitted_at: '2026-12-28T10:00:00.000Z' // Histórica (3 días antes)
+        }
+      ]
+    };
+
+    const fixtureMarmedsaTarragona = {
+      id: 'fix-tarragona-002',
+      reference: 'RDM/2026-TGN',
+      load_port: 'Sfax',
+      discharge_port: 'Tarragona',
+      timeline_events_json: [
+        {
+          type: 'PDA_QUOTE_SUBMITTED',
+          id: 'pda-marmedsa-tgn-202',
+          agency_name: 'Marmedsa Tarragona Team',
+          port: 'Tarragona',
+          port_role: 'POD',
+          total_pda_usd: 12400,
+          submitted_at: '2026-12-29T14:30:00.000Z' // Histórica (2 días antes)
+        }
+      ]
+    };
+
+    // 1. PRIMER SONDEO (BASELINE DE ARRANQUE):
+    // Debe absorber todas las PDAs en silencio y emitir EXACTAMENTE 0 avisos a MADRE
+    const resBaseline = evaluarYNotificarPdasBroker({
+      fixtures: [fixtureNashcoSfax, fixtureMarmedsaTarragona],
+      effectiveUserId: 'usr_broker_1',
+      isBrokerDeskOpen: true
+    });
+
+    assert.equal(resBaseline.alertsEmitted, 0, 'El primer sondeo baseline debe emitir 0 avisos a MADRE');
+    assert.equal(resBaseline.isInitialHydration, true, 'Debe marcarse como absorción de hidratación inicial');
+    assert.equal(resBaseline.baselineAbsorbed, 2, 'Debe haber absorbido las 2 PDAs históricas');
+    assert.equal(madreChatCalls.length, 0, 'No debe haber realizado llamadas a madre-chat en el baseline silencioso');
+
+    // Verificar que los IDs quedaron registrados en announcedPdaIds y en localStorage
+    assert.ok(announcedPdaIds.has('pda-nashco-sfax-101'), 'announcedPdaIds debe contener la PDA de Nashco');
+    assert.ok(announcedPdaIds.has('pda-marmedsa-tgn-202'), 'announcedPdaIds debe contener la PDA de Marmedsa');
+
+    const rawStored = storageMap.get(ANNOUNCED_PDA_IDS_STORAGE_KEY);
+    assert.ok(rawStored, 'Debe haberse persistido el array en localStorage');
+    const parsedStored = JSON.parse(rawStored);
+    assert.ok(parsedStored.includes('pda-nashco-sfax-101'), 'localStorage debe contener el ID de Nashco');
+    assert.ok(parsedStored.includes('pda-marmedsa-tgn-202'), 'localStorage debe contener el ID de Marmedsa');
+
+    const statePostBaseline = getInitialHydrationState();
+    assert.equal(statePostBaseline.hasCompletedInitialSync, true, 'hasCompletedInitialSync debe ser true tras el baseline');
+    assert.equal(statePostBaseline.isInitialHydration, false, 'isInitialHydration debe ser false tras el baseline');
+
+    // 2. SEGUNDO SONDEO CON LAS MISMAS PDAs HISTÓRICAS:
+    // Debe dar 0 avisos y 0 llamadas a madre-chat
+    const resSegundoPase = evaluarYNotificarPdasBroker({
+      fixtures: [fixtureNashcoSfax, fixtureMarmedsaTarragona],
+      effectiveUserId: 'usr_broker_1',
+      isBrokerDeskOpen: true
+    });
+    assert.equal(resSegundoPase.alertsEmitted, 0, 'Un segundo pase con las mismas PDAs no debe emitir avisos');
+    assert.equal(madreChatCalls.length, 0, 'madreChatCalls sigue en 0');
+
+    // 3. TERCER SONDEO CON OTRA PDA HISTÓRICA ANTIGUA (HORAS ATRÁS < sessionStartedAt - 60s):
+    // Debe descartarla y dar 0 avisos
+    const fixtureHistoricaExtra = {
+      id: 'fix-extra-003',
+      reference: 'RDM/2026-EXTRA',
+      load_port: 'Algeciras',
+      discharge_port: 'Valencia',
+      timeline_events_json: [
+        {
+          type: 'PDA_QUOTE_SUBMITTED',
+          id: 'pda-old-extra-303',
+          agency_name: 'Agencia Algeciras',
+          port: 'Algeciras',
+          port_role: 'POL',
+          total_pda_usd: 9100,
+          submitted_at: new Date(sessionTime - 3600000).toISOString() // Hace 1 hora
+        }
+      ]
+    };
+    const resHistoricaExtra = evaluarYNotificarPdasBroker({
+      fixtures: [fixtureNashcoSfax, fixtureMarmedsaTarragona, fixtureHistoricaExtra],
+      effectiveUserId: 'usr_broker_1',
+      isBrokerDeskOpen: true
+    });
+    assert.equal(resHistoricaExtra.alertsEmitted, 0, 'PDA histórica de hace 1 hora no debe emitir aviso');
+    assert.equal(madreChatCalls.length, 0);
+
+    // 4. LLEGA UNA PDA REALMENTE NUEVA POST-LOGIN (> sessionStartedAt):
+    // Simular que el tiempo avanza 15 segundos después de sessionStartedAt para salir de startup grace
+    setSessionStartedAt(sessionTime - 15000);
+
+    const fixtureNuevaValencia = {
+      id: 'fix-valencia-004',
+      reference: 'RDM/2026-VAL',
+      load_port: 'Valencia',
+      discharge_port: 'Antwerp',
+      timeline_events_json: [
+        {
+          type: 'PDA_QUOTE_SUBMITTED',
+          id: 'pda-valencia-fresh-404',
+          agency_name: 'Bergé Valencia Agency',
+          port: 'Valencia',
+          port_role: 'POL',
+          total_pda_usd: 11500,
+          submitted_at: new Date(sessionTime).toISOString() // Nueva en esta sesión
+        }
+      ]
+    };
+
+    const resNuevaPda = evaluarYNotificarPdasBroker({
+      fixtures: [fixtureNashcoSfax, fixtureMarmedsaTarragona, fixtureNuevaValencia],
+      effectiveUserId: 'usr_broker_1',
+      currentFixtureId: 'fix-valencia-004',
+      isBrokerDeskOpen: true
+    });
+
+    assert.equal(resNuevaPda.alertsEmitted, 1, 'La PDA nueva post-login debe disparar exactamente 1 aviso');
+    assert.equal(madreChatCalls.length, 1, 'Debe haber invocado madre-chat para la PDA nueva');
+    assert.equal(madreChatCalls[0].evento_proactivo, 'pda_recibida');
+    assert.equal(madreChatCalls[0].payload.fixtureId, 'fix-valencia-004');
+
+    // Comprobar que el ID de la nueva PDA fue persistido inmediatamente en localStorage
+    assert.ok(announcedPdaIds.has('pda-valencia-fresh-404'), 'La nueva PDA debe estar en announcedPdaIds');
+    const storedPostNueva = JSON.parse(storageMap.get(ANNOUNCED_PDA_IDS_STORAGE_KEY));
+    assert.ok(storedPostNueva.includes('pda-valencia-fresh-404'), 'localStorage debe contener la nueva PDA');
+
+    // 5. SEGUNDA PASADA CON ESE MISMO ID DE LA PDA NUEVA:
+    // Ya NO se debe repetir
+    madreChatCalls = [];
+    const resSegundaPasadaNueva = evaluarYNotificarPdasBroker({
+      fixtures: [fixtureNashcoSfax, fixtureMarmedsaTarragona, fixtureNuevaValencia],
+      effectiveUserId: 'usr_broker_1',
+      currentFixtureId: 'fix-valencia-004',
+      isBrokerDeskOpen: true
+    });
+    assert.equal(resSegundaPasadaNueva.alertsEmitted, 0, 'Una segunda pasada con el mismo ID ya no lo repite');
+    assert.equal(madreChatCalls.length, 0, 'No debe invocar madre-chat en segunda pasada');
+
+    // 6. BLOQUEO DE AUTO-APERTURA Y VOZ EN LOGIN / FUERA DE CONTEXTO:
+    // Si el usuario no está viendo el expediente ni tiene Mesa Bróker abierta:
+    const fixtureFueraDeContexto = {
+      id: 'fix-oran-005',
+      reference: 'RDM/2026-ORAN',
+      load_port: 'Oran',
+      discharge_port: 'Marseille',
+      timeline_events_json: [
+        {
+          type: 'PDA_QUOTE_SUBMITTED',
+          id: 'pda-oran-ctx-505',
+          agency_name: 'Oran Port Agent',
+          port: 'Oran',
+          port_role: 'POL',
+          total_pda_usd: 7800,
+          submitted_at: new Date(Date.now()).toISOString()
+        }
+      ]
+    };
+
+    let voicePlayed = false;
+    globalThis.window.playNeuralMotherVoice = async () => {
+      voicePlayed = true;
+    };
+
+    madreChatCalls = [];
+    evaluarYNotificarPdasBroker({
+      fixtures: [fixtureFueraDeContexto],
+      effectiveUserId: 'usr_broker_1',
+      currentFixtureId: 'fix-otra-pantalla-999', // Viendo otro expediente
+      isBrokerDeskOpen: false // Mesa Bróker cerrada / usuario en pantalla inicial vacía
+    });
+
+    assert.equal(voicePlayed, false, 'Fuera de contexto NO debe reproducir audio TTS');
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.document = oldDoc;
+    delete globalThis.window.playNeuralMotherVoice;
+    resetSessionAndHydrationForTests();
+  }
+});
