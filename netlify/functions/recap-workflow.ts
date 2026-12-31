@@ -1,7 +1,7 @@
 import type { Config, Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { createCorsHeaders } from './_shared/cors.js';
-import { extractOwnerSession } from './_shared/owner-auth-helper.js';
+import { extractOwnerSession, checkTenantAccess } from './_shared/owner-auth-helper.js';
 import {
   buildCharterPartyDocument,
   buildEmailPayload,
@@ -55,8 +55,19 @@ function resolveAllowedActions(stage: string | null | undefined, role: 'CHARTERE
     ) {
       actions.push('owner_submit_final_recap');
     }
+    if (channelMode === 'DIRECT') {
+      if (currentStage === 'RECAP_ACCEPTED_BY_CHARTERER' || currentStage === 'CP_DRAFT_READY') {
+        actions.push('broker_generate_and_send_cp');
+      }
+      if (currentStage === 'CP_SENT_FOR_VERIFICATION') {
+        actions.push('broker_generate_and_send_cp', 'broker_issue_final_cp');
+      }
+    }
     if (currentStage === 'CP_SENT_FOR_VERIFICATION' && !workflow?.owner_cp_verified_at) {
       actions.push('party_verify_cp');
+    }
+    if (channelMode === 'DIRECT' && currentStage === 'CP_FINAL_ISSUED') {
+      actions.push('dispatch_email');
     }
   } else {
     // BROKER
@@ -305,6 +316,25 @@ async function enrichWorkflowWithFixture(row: any, pool: any): Promise<any> {
     } catch (_) {}
   }
   return { ...row, ...fixtureData };
+}
+
+const inMemoryInquiryLocks = new Map<string, Promise<void>>();
+
+async function acquireInquiryLock(inquiryId: string): Promise<() => void> {
+  while (inMemoryInquiryLocks.has(inquiryId)) {
+    try {
+      await inMemoryInquiryLocks.get(inquiryId);
+    } catch (_) {}
+  }
+  let release: () => void = () => {};
+  const lockPromise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  inMemoryInquiryLocks.set(inquiryId, lockPromise);
+  return () => {
+    inMemoryInquiryLocks.delete(inquiryId);
+    release();
+  };
 }
 
 export default async function handler(request: Request, context: Context) {
@@ -577,52 +607,286 @@ export default async function handler(request: Request, context: Context) {
         });
       }
 
+      // -----------------------------------------------------------------------
+      // Acción 3: owner_submit_final_recap (Armador) - Auto-inicialización idempotente
+      // -----------------------------------------------------------------------
+      if (action === 'owner_submit_final_recap') {
+        const ownerProposal = extractPayloadObject(body, ['owner_proposal', 'owner_proposal_json']);
+
+        // 1. Resolver y validar inquiry_id
+        let targetInquiryId = inquiryId && isValidUuid(inquiryId) ? String(inquiryId).trim() : null;
+
+        // Si no vino inquiry_id directo, intentar buscar un workflow previo por workflow_id o fixture_id
+        const existingWorkflow = await findWorkflowRecord();
+        if (!targetInquiryId && existingWorkflow?.inquiry_id) {
+          targetInquiryId = String(existingWorkflow.inquiry_id).trim();
+        }
+
+        if (!targetInquiryId || !isValidUuid(targetInquiryId)) {
+          return corsResponse(request, {
+            success: false,
+            error: 'Se requiere un "inquiry_id" válido para la nominación de buque y propuesta de recap.',
+          }, 400);
+        }
+
+        // 2. Validar que la consulta existe en public.cargo_inquiries
+        const inqRes = await pool.query(
+          'SELECT * FROM cargo_inquiries WHERE id::text = $1::text LIMIT 1;',
+          [targetInquiryId]
+        );
+
+        if (inqRes.rows.length === 0) {
+          return corsResponse(request, {
+            success: false,
+            error: 'No se encontró la consulta de carga correspondiente en cargo_inquiries.',
+          }, 404);
+        }
+
+        const inquiryRow = inqRes.rows[0];
+
+        // Herencia de flete acordado y términos comerciales de cargo_inquiries si faltan en ownerProposal
+        const agreedFreight = Number(
+          ownerProposal.freightRateUsd ??
+          ownerProposal.freight_rate_usd ??
+          ownerProposal.freightRate ??
+          ownerProposal.freight_rate ??
+          inquiryRow.counter_offer_rate ??
+          inquiryRow.vetting_snapshot_json?.ownerDecision?.quoteFreightUsd ??
+          inquiryRow.vetting_snapshot_json?.quoted_freight_rate ??
+          inquiryRow.vetting_snapshot_json?.quoteFreightUsd ??
+          inquiryRow.vetting_snapshot_json?.rate ??
+          inquiryRow.quoted_freight_rate ??
+          inquiryRow.owner_quote_usd ??
+          inquiryRow.quoted_freight_usd ??
+          inquiryRow.freight_rate ??
+          inquiryRow.freight_rate_usd
+        );
+
+        if ((!ownerProposal.freightRateUsd || isNaN(Number(ownerProposal.freightRateUsd))) && agreedFreight > 0) {
+          ownerProposal.freightRateUsd = agreedFreight;
+        }
+        if (!ownerProposal.freightTerms) {
+          ownerProposal.freightTerms = inquiryRow.freight_terms || 'FIOST';
+        }
+        if (!ownerProposal.pol && inquiryRow.pol_name) {
+          ownerProposal.pol = inquiryRow.pol_name;
+        }
+        if (!ownerProposal.pod && inquiryRow.pod_name) {
+          ownerProposal.pod = inquiryRow.pod_name;
+        }
+        if (!ownerProposal.cargoProduct && inquiryRow.cargo_product) {
+          ownerProposal.cargoProduct = inquiryRow.cargo_product;
+        }
+        if (!ownerProposal.cargoQtyMt && inquiryRow.cargo_qty_mt) {
+          ownerProposal.cargoQtyMt = Number(inquiryRow.cargo_qty_mt);
+        }
+
+        // 3. Validación Zero-Leak de pertenencia a la organización del armador (owner_org_id)
+        const isSuperUser = session?.role === 'SUPER_ADMIN' || (session?.role as string) === 'ADMIN' || session?.orgType === 'ADMIN';
+
+        if (!isSuperUser) {
+          if (session && !checkTenantAccess(session, inquiryRow.owner_org_id)) {
+            return corsResponse(request, {
+              success: false,
+              error: 'Acceso denegado: la consulta no pertenece a su organización (HTTP 403 Forbidden).',
+            }, 403);
+          }
+
+          if (!session) {
+            const callerOrgId = request.headers.get('x-organization-id')?.trim() ||
+              request.headers.get('x-org-id')?.trim() ||
+              body.organization_id ||
+              body.owner_org_id;
+
+            if (!callerOrgId || String(callerOrgId) !== String(inquiryRow.owner_org_id)) {
+              return corsResponse(request, {
+                success: false,
+                error: 'Acceso denegado: la consulta no pertenece a su organización (HTTP 403 Forbidden).',
+              }, 403);
+            }
+          }
+        }
+
+        // 4. Validar que la consulta está en un estado elegible para nominación
+        const inqStatus = String(inquiryRow.status || '').toUpperCase().trim();
+        const isBlocked = inquiryRow.charterer_vetting_status === 'BLOCKED' ||
+          inquiryRow.charterer_kyc_status === 'BLOCKED' ||
+          inquiryRow.vetting_snapshot_json?.isBlockedByOwner === true;
+
+        const ineligibleStatuses = new Set(['DECLINED', 'REJECTED']);
+        if (ineligibleStatuses.has(inqStatus) || isBlocked) {
+          return corsResponse(request, {
+            success: false,
+            error: `La consulta no está en un estado elegible para nominación de buque (estado actual: ${inqStatus || 'BLOQUEADO'}).`,
+          }, 400);
+        }
+
+        // 5. Transacción e inserción/actualización idempotente mediante lock consultivo y serialización
+        const releaseInquiryLock = await acquireInquiryLock(targetInquiryId);
+        const client = typeof (pool as any).connect === 'function' ? await (pool as any).connect() : pool;
+        let savedRow: any;
+
+        try {
+          await client.query('BEGIN');
+          // Lock consultivo exclusivo por inquiry_id para evitar duplicados en concurrencia multi-proceso
+          await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`recap_wf_${targetInquiryId}`]);
+
+          const wfQuery = await client.query(
+            'SELECT * FROM fixture_recaps WHERE inquiry_id::text = $1::text ORDER BY id DESC LIMIT 1 FOR UPDATE;',
+            [targetInquiryId]
+          );
+
+          const rawFixtureId = fixtureId ?? body.fixture_id ?? inquiryRow.broker_fixture_id;
+          const cleanFixtureId = rawFixtureId && /^\d+$/.test(String(rawFixtureId).trim())
+            ? String(rawFixtureId).trim()
+            : null;
+
+          if (wfQuery.rows.length > 0) {
+            // Existe un workflow previo activo: se actualiza sin sobrescribir datos de terceros
+            const curWf = wfQuery.rows[0];
+            const isDirect = curWf.channel_mode === 'DIRECT';
+            const nextStage = isDirect ? 'FINAL_RECAP_SENT_TO_CHARTERER' : 'OWNER_RECAP_PROPOSED';
+            const recapText = isDirect
+              ? buildStructuredRecapText(curWf, ownerProposal)
+              : `[OWNER_RECAP_PROPOSED] Armador presentó propuesta de buque y condiciones de Recap al Bróker: ${ownerProposal.vesselName || 'M/V TBN'} (IMO ${ownerProposal.vesselImo || 'TBN'}).`;
+
+            const finalRecapJson = isDirect ? JSON.stringify(ownerProposal) : (curWf.final_recap_json ? JSON.stringify(curWf.final_recap_json) : null);
+
+            const updateRes = await client.query(`
+              UPDATE fixture_recaps
+              SET
+                owner_proposal_json = $1::jsonb,
+                final_recap_json = COALESCE($2::jsonb, final_recap_json),
+                fixture_id = COALESCE($3, fixture_id),
+                workflow_stage = $4,
+                owner_proposed_at = NOW(),
+                sent_to_charterer_at = CASE WHEN $5 = true THEN NOW() ELSE sent_to_charterer_at END,
+                recap_text = $6,
+                updated_at = NOW()
+              WHERE id = $7
+              RETURNING *;
+            `, [JSON.stringify(ownerProposal), finalRecapJson, cleanFixtureId, nextStage, isDirect, recapText, curWf.id]);
+
+            savedRow = updateRes.rows[0];
+          } else {
+            // No existe workflow previo: auto-inicialización heredando datos base y canal
+            // Canal es BROKER únicamente si existe broker_fixture_id, BROKER_RFQ, BROKERS_ONLY o channel_mode === 'BROKER'.
+            // En cualquier otro caso (incluido 'BOTH', 'OWNERS_ONLY' o NULL), se resuelve como 'DIRECT'.
+            const isBrokerChannel = Boolean(
+              cleanFixtureId ||
+              inquiryRow.broker_fixture_id ||
+              inquiryRow.source_type === 'BROKER_RFQ' ||
+              inquiryRow.target_channel === 'BROKERS_ONLY' ||
+              body.channel_mode === 'BROKER'
+            );
+
+            const effectiveChannelMode = isBrokerChannel ? 'BROKER' : 'DIRECT';
+            const isDirect = effectiveChannelMode === 'DIRECT';
+            const nextStage = isDirect ? 'FINAL_RECAP_SENT_TO_CHARTERER' : 'OWNER_RECAP_PROPOSED';
+
+            const charSnap = inquiryRow.charterer_contact_snapshot || inquiryRow.chartererContactSnapshot || {};
+            const inheritedChartererDetails = {
+              companyName: charSnap.companyName || inquiryRow.client_name || inquiryRow.charterer_company_name || inquiryRow.charterer_name || 'Cargador Principal',
+              contactName: charSnap.contactName || inquiryRow.client_contact_name || inquiryRow.charterer_contact_name || '',
+              email: charSnap.email || inquiryRow.client_email || inquiryRow.charterer_email || '',
+              phone: charSnap.phone || inquiryRow.client_phone || inquiryRow.charterer_phone || '',
+              cargoProduct: inquiryRow.cargo_product || 'Granel Limpio',
+              cargoQtyMt: inquiryRow.cargo_qty_mt ? Number(inquiryRow.cargo_qty_mt) : undefined,
+              pol: inquiryRow.pol_name || 'POL TBA',
+              pod: inquiryRow.pod_name || 'POD TBA',
+              laycanStart: inquiryRow.laycan_start ? String(inquiryRow.laycan_start).slice(0, 10) : undefined,
+              laycanEnd: inquiryRow.laycan_end ? String(inquiryRow.laycan_end).slice(0, 10) : undefined,
+              freightTerms: inquiryRow.freight_terms || 'FIOST',
+              loadRate: inquiryRow.load_rate_mt_day ? `${inquiryRow.load_rate_mt_day} MT/d` : undefined,
+              dischargeRate: inquiryRow.discharge_rate_mt_day ? `${inquiryRow.discharge_rate_mt_day} MT/d` : undefined,
+              laytimeTerms: inquiryRow.load_laytime_terms || inquiryRow.discharge_laytime_terms || 'SHINC',
+            };
+
+            let inheritedBrokerDraft: any = null;
+            if (cleanFixtureId) {
+              try {
+                const fixRes = await client.query('SELECT * FROM broker_fixtures WHERE id::text = $1::text LIMIT 1;', [cleanFixtureId]);
+                if (fixRes.rows.length > 0) {
+                  const f = fixRes.rows[0];
+                  inheritedBrokerDraft = {
+                    freightRateUsd: f.freight_rate_usd ? Number(f.freight_rate_usd) : undefined,
+                    laycanStart: f.laydays_start_at ? String(f.laydays_start_at).slice(0, 10) : undefined,
+                    laycanEnd: f.cancelling_at ? String(f.cancelling_at).slice(0, 10) : undefined,
+                    demurrageRateUsd: f.demurrage_usd ? Number(f.demurrage_usd) : 4500,
+                    brokerDeskName: 'SeaCharter Core PRO Broker Desk',
+                  };
+                }
+              } catch (_) {}
+            }
+
+            const tempWf = {
+              charterer_details_json: inheritedChartererDetails,
+              broker_draft_json: inheritedBrokerDraft,
+            };
+
+            const recapText = isDirect
+              ? buildStructuredRecapText(tempWf, ownerProposal)
+              : `[OWNER_RECAP_PROPOSED] Armador presentó propuesta de buque y condiciones de Recap al Bróker: ${ownerProposal.vesselName || 'M/V TBN'} (IMO ${ownerProposal.vesselImo || 'TBN'}).`;
+
+            const finalRecapJson = isDirect ? JSON.stringify(ownerProposal) : null;
+
+            const insertRes = await client.query(`
+              INSERT INTO fixture_recaps (
+                fixture_id, inquiry_id, channel_mode, workflow_stage,
+                recap_type, version, recap_text,
+                charterer_details_json, broker_draft_json,
+                owner_proposal_json, final_recap_json,
+                owner_proposed_at, sent_to_charterer_at,
+                updated_at
+              ) VALUES (
+                $1, $2, $3, $4,
+                'CLOSED_LOOP_WORKFLOW', 1, $5,
+                $6::jsonb, $7::jsonb,
+                $8::jsonb, $9::jsonb,
+                NOW(), CASE WHEN $10 = true THEN NOW() ELSE NULL END,
+                NOW()
+              )
+              RETURNING *;
+            `, [
+              cleanFixtureId,
+              targetInquiryId,
+              effectiveChannelMode,
+              nextStage,
+              recapText,
+              JSON.stringify(inheritedChartererDetails),
+              inheritedBrokerDraft ? JSON.stringify(inheritedBrokerDraft) : null,
+              JSON.stringify(ownerProposal),
+              finalRecapJson,
+              isDirect,
+            ]);
+
+            savedRow = insertRes.rows[0];
+          }
+
+          await client.query('COMMIT');
+        } catch (txErr) {
+          await client.query('ROLLBACK').catch(() => {});
+          throw txErr;
+        } finally {
+          if (typeof client.release === 'function') {
+            client.release();
+          }
+          releaseInquiryLock();
+        }
+
+        return corsResponse(request, {
+          success: true,
+          message: savedRow.channel_mode === 'DIRECT'
+            ? 'Propuesta directa enviada al cargador como Fixture Recap definitivo.'
+            : 'Propuesta de Recap enviada a la mesa de Brókers.',
+          workflow: sanitizeWorkflowForRole(savedRow, callerRole),
+        });
+      }
+
       // Existing workflow is required for following actions
       const current = await findWorkflowRecord();
       if (!current) {
         return corsResponse(request, { success: false, error: 'No se encontró el expediente de workflow correspondiente.' }, 404);
-      }
-
-      // -----------------------------------------------------------------------
-      // Acción 3: owner_submit_final_recap (Armador)
-      // -----------------------------------------------------------------------
-      if (action === 'owner_submit_final_recap') {
-        const ownerProposal = extractPayloadObject(body, ['owner_proposal', 'owner_proposal_json']);
-        const isDirect = current.channel_mode === 'DIRECT';
-        const nextStage = isDirect ? 'FINAL_RECAP_SENT_TO_CHARTERER' : 'OWNER_RECAP_PROPOSED';
-        const rawFixtureId = fixtureId ?? body.fixture_id;
-        const cleanFixtureId = rawFixtureId && /^\d+$/.test(String(rawFixtureId).trim())
-          ? String(rawFixtureId).trim()
-          : null;
-
-        const recapText = isDirect
-          ? buildStructuredRecapText(current, ownerProposal)
-          : `[OWNER_RECAP_PROPOSED] Armador presentó propuesta de buque y condiciones de Recap al Bróker: ${ownerProposal.vesselName || 'M/V TBN'} (IMO ${ownerProposal.vesselImo || 'TBN'}).`;
-
-        const finalRecapJson = isDirect ? JSON.stringify(ownerProposal) : (current.final_recap_json ? JSON.stringify(current.final_recap_json) : null);
-
-        const res = await pool.query(`
-          UPDATE fixture_recaps
-          SET
-            owner_proposal_json = $1::jsonb,
-            final_recap_json = COALESCE($2::jsonb, final_recap_json),
-            fixture_id = COALESCE($3, fixture_id),
-            workflow_stage = $4,
-            owner_proposed_at = NOW(),
-            sent_to_charterer_at = CASE WHEN $5 = true THEN NOW() ELSE sent_to_charterer_at END,
-            recap_text = $6,
-            updated_at = NOW()
-          WHERE id = $7
-          RETURNING *;
-        `, [JSON.stringify(ownerProposal), finalRecapJson, cleanFixtureId, nextStage, isDirect, recapText, current.id]);
-
-        return corsResponse(request, {
-          success: true,
-          message: isDirect
-            ? 'Propuesta directa enviada al cargador como Fixture Recap definitivo.'
-            : 'Propuesta de Recap enviada a la mesa de Brókers.',
-          workflow: sanitizeWorkflowForRole(res.rows[0], callerRole),
-        });
       }
 
       // -----------------------------------------------------------------------
@@ -697,7 +961,7 @@ export default async function handler(request: Request, context: Context) {
       }
 
       // -----------------------------------------------------------------------
-      // Acción 6: broker_generate_and_send_cp (Bróker)
+      // Acción 6: broker_generate_and_send_cp (Bróker o Armador en canal DIRECT)
       // -----------------------------------------------------------------------
       if (action === 'broker_generate_and_send_cp') {
         // En canal BROKER, solo el bróker puede generar y enviar la C/P
@@ -708,22 +972,72 @@ export default async function handler(request: Request, context: Context) {
           }, 403);
         }
 
+        // En canal DIRECT, el Armador (o Bróker) puede generar y enviar la C/P validando Zero-Leak
+        if (current.channel_mode === 'DIRECT') {
+          if (callerRole !== 'OWNER' && callerRole !== 'BROKER') {
+            return corsResponse(request, {
+              success: false,
+              error: 'Solo el Armador o la Mesa de Brókers pueden generar la Charter Party en canal directo.',
+            }, 403);
+          }
+
+          if (callerRole === 'OWNER' && current.inquiry_id) {
+            const inqCheck = await pool.query('SELECT owner_org_id FROM cargo_inquiries WHERE id::text = $1::text LIMIT 1;', [String(current.inquiry_id)]);
+            if (inqCheck.rows.length > 0) {
+              const ownerOrg = inqCheck.rows[0].owner_org_id;
+              const isSuper = session?.role === 'SUPER_ADMIN' || (session?.role as string) === 'ADMIN' || session?.orgType === 'ADMIN';
+              if (!isSuper) {
+                if (session && !checkTenantAccess(session, ownerOrg)) {
+                  return corsResponse(request, { success: false, error: 'Acceso denegado: el expediente no pertenece a su organización (HTTP 403 Forbidden).' }, 403);
+                }
+                if (!session) {
+                  const callerOrgId = request.headers.get('x-organization-id')?.trim() || body.organization_id || body.owner_org_id;
+                  if (!callerOrgId || String(callerOrgId) !== String(ownerOrg)) {
+                    return corsResponse(request, { success: false, error: 'Acceso denegado: el expediente no pertenece a su organización (HTTP 403 Forbidden).' }, 403);
+                  }
+                }
+              }
+            }
+          }
+        }
+
         const overrides = body.overrides || {};
         const sendForVerification = body.send_for_verification === true;
         const editorStateJson = body.editor_state_json || body.editor_state || null;
         const customCpDocumentText = body.custom_cp_document_text || body.custom_document_text || null;
         const fixtureRecord = await findFixtureRecord(current.fixture_id);
 
+        const inquiryRecord = current.inquiry_id
+          ? (await pool.query('SELECT * FROM cargo_inquiries WHERE id::text = $1::text LIMIT 1;', [String(current.inquiry_id)])).rows[0]
+          : null;
+
+        let ownerOrgRecord = null;
+        let chartererOrgRecord = null;
+        if (inquiryRecord?.owner_org_id) {
+          try {
+            ownerOrgRecord = (await pool.query('SELECT * FROM organizations WHERE id::text = $1::text LIMIT 1;', [String(inquiryRecord.owner_org_id)])).rows[0];
+          } catch (_) {}
+        }
+        if (inquiryRecord?.charterer_org_id) {
+          try {
+            chartererOrgRecord = (await pool.query('SELECT * FROM organizations WHERE id::text = $1::text LIMIT 1;', [String(inquiryRecord.charterer_org_id)])).rows[0];
+          } catch (_) {}
+        }
+
         const newVersion = Number(current.version || 1) + 1;
         const generated = buildCharterPartyDocument({
           workflow: { ...current, version: newVersion },
           fixture: fixtureRecord,
+          inquiry: inquiryRecord,
+          ownerOrg: ownerOrgRecord,
+          chartererOrg: chartererOrgRecord,
           overrides,
         });
 
         // Soporte de edición directa desde el módulo Editor GENCON 94
         const charterPartyJsonToSave = {
           ...generated.charterPartyJson,
+          renderedHtml: editorStateJson?.renderedHtml || generated.renderedHtml || generated.charterPartyJson?.renderedHtml,
           ...(editorStateJson ? { editorState: editorStateJson } : {}),
           ...(editorStateJson?.renderedHtml ? { renderedHtml: editorStateJson.renderedHtml } : {}),
         };
@@ -861,7 +1175,7 @@ export default async function handler(request: Request, context: Context) {
       }
 
       // -----------------------------------------------------------------------
-      // Acción 8: broker_issue_final_cp (SOLO Bróker)
+      // Acción 8: broker_issue_final_cp (Bróker o Armador en canal DIRECT)
       // -----------------------------------------------------------------------
       if (action === 'broker_issue_final_cp') {
         if (current.channel_mode === 'BROKER' && callerRole !== 'BROKER') {
@@ -869,6 +1183,34 @@ export default async function handler(request: Request, context: Context) {
             success: false,
             error: 'Solo la Mesa de Brókers puede emitir la Charter Party definitiva.',
           }, 403);
+        }
+
+        if (current.channel_mode === 'DIRECT') {
+          if (callerRole !== 'OWNER' && callerRole !== 'BROKER') {
+            return corsResponse(request, {
+              success: false,
+              error: 'Solo el Armador o la Mesa de Brókers pueden emitir la Charter Party definitiva en canal directo.',
+            }, 403);
+          }
+
+          if (callerRole === 'OWNER' && current.inquiry_id) {
+            const inqCheck = await pool.query('SELECT owner_org_id FROM cargo_inquiries WHERE id::text = $1::text LIMIT 1;', [String(current.inquiry_id)]);
+            if (inqCheck.rows.length > 0) {
+              const ownerOrg = inqCheck.rows[0].owner_org_id;
+              const isSuper = session?.role === 'SUPER_ADMIN' || (session?.role as string) === 'ADMIN' || session?.orgType === 'ADMIN';
+              if (!isSuper) {
+                if (session && !checkTenantAccess(session, ownerOrg)) {
+                  return corsResponse(request, { success: false, error: 'Acceso denegado: el expediente no pertenece a su organización (HTTP 403 Forbidden).' }, 403);
+                }
+                if (!session) {
+                  const callerOrgId = request.headers.get('x-organization-id')?.trim() || body.organization_id || body.owner_org_id;
+                  if (!callerOrgId || String(callerOrgId) !== String(ownerOrg)) {
+                    return corsResponse(request, { success: false, error: 'Acceso denegado: el expediente no pertenece a su organización (HTTP 403 Forbidden).' }, 403);
+                  }
+                }
+              }
+            }
+          }
         }
 
         const forceIssue = Boolean(body.force_issue);
@@ -919,14 +1261,34 @@ export default async function handler(request: Request, context: Context) {
 
         // Regenerate document with verified timestamps and CP_FINAL_ISSUED stage
         const fixtureRecord = await findFixtureRecord(updatedWorkflow.fixture_id);
+        const inquiryRecord = updatedWorkflow.inquiry_id
+          ? (await pool.query('SELECT * FROM cargo_inquiries WHERE id::text = $1::text LIMIT 1;', [String(updatedWorkflow.inquiry_id)])).rows[0]
+          : null;
+
+        let ownerOrgRecord = null;
+        let chartererOrgRecord = null;
+        if (inquiryRecord?.owner_org_id) {
+          try {
+            ownerOrgRecord = (await pool.query('SELECT * FROM organizations WHERE id::text = $1::text LIMIT 1;', [String(inquiryRecord.owner_org_id)])).rows[0];
+          } catch (_) {}
+        }
+        if (inquiryRecord?.charterer_org_id) {
+          try {
+            chartererOrgRecord = (await pool.query('SELECT * FROM organizations WHERE id::text = $1::text LIMIT 1;', [String(inquiryRecord.charterer_org_id)])).rows[0];
+          } catch (_) {}
+        }
+
         const finalDoc = buildCharterPartyDocument({
           workflow: updatedWorkflow,
           fixture: fixtureRecord,
+          inquiry: inquiryRecord,
+          ownerOrg: ownerOrgRecord,
+          chartererOrg: chartererOrgRecord,
         });
 
         // Respetar editorState / texto si ya existía en el expediente
         const existingCpJson = updatedWorkflow.charter_party_json || {};
-        const renderedHtml = body.rendered_html || body.editor_state_json?.renderedHtml || existingCpJson.editorState?.renderedHtml || existingCpJson.renderedHtml || null;
+        const renderedHtml = body.rendered_html || body.editor_state_json?.renderedHtml || existingCpJson.editorState?.renderedHtml || existingCpJson.renderedHtml || finalDoc.renderedHtml;
 
         let sealedRenderedHtml = renderedHtml;
         if (renderedHtml && !renderedHtml.includes('digital-seal-block')) {

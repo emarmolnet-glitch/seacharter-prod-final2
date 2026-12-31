@@ -712,3 +712,44 @@ test('11. Pre-carga de POL, POD y Carga (MT) en DashboardExecutive y tracking-li
     'tracking-live debe propagar dischargePort desde vesselIdentity'
   );
 });
+
+test('12. Ajuste de flujo UX en Contacto Abierto: Armador tiene CTA principal "Emitir y Enviar Fixture Recap →" y botones secundarios neutros', () => {
+  const src = readFileSync(path.resolve('src/components/OwnerPortalWorkspace.jsx'), 'utf8');
+
+  // No debe existir botón externo "Enviar Fixture Recap por Email" o "Preparar Email"
+  assert.ok(
+    !src.includes('Enviar Fixture Recap por Email'),
+    'OwnerPortalWorkspace NO debe contener botón externo "Enviar Fixture Recap por Email"'
+  );
+  assert.ok(
+    !src.includes('Preparar Email / Fixture Recap'),
+    'OwnerPortalWorkspace NO debe contener "Preparar Email / Fixture Recap"'
+  );
+
+  // Debe tener la acción principal sólida esmeralda para emitir o ver el Fixture Recap
+  assert.ok(
+    src.includes('Emitir y Enviar Fixture Recap →'),
+    'Debe contener la acción principal "Emitir y Enviar Fixture Recap →"'
+  );
+  assert.ok(
+    src.includes('Ver Fixture Recap Emitido →'),
+    'Debe contener la acción "Ver Fixture Recap Emitido →"'
+  );
+
+  // Debe abrir el flujo o pestaña de emisión interna (recap_cp)
+  assert.ok(
+    src.includes("setOwnerInquiryActiveTab('recap_cp')"),
+    'Debe navegar a la pestaña recap_cp al activar el flujo interno'
+  );
+
+  // Debe tener los botones secundarios neutros
+  assert.ok(
+    src.includes('Escribir email'),
+    'Debe contener el botón secundario neutro "Escribir email"'
+  );
+  assert.ok(
+    src.includes('Copiar resumen'),
+    'Debe contener el botón secundario neutro "Copiar resumen"'
+  );
+});
+

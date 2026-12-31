@@ -441,3 +441,79 @@ test('6. Renderizado real de selectedShipperInquiry en las 3 pestañas (cargo, o
     }, `Error de renderizado en ${tc.label}`);
   }
 });
+
+test('7. Ajuste de flujo UX en Contacto Abierto: Cargador NO tiene CTA "Preparar Email / Fixture Recap", navega a 3. Recap & Charter Party con botones neutros', () => {
+  const src = readFileSync(path.resolve('src/components/ShipperPortalWorkspace.jsx'), 'utf8');
+
+  // No debe existir el CTA "Preparar Email / Fixture Recap" en el Portal Cargador
+  assert.ok(
+    !src.includes('Preparar Email / Fixture Recap'),
+    'ShipperPortalWorkspace NO debe contener el botón "Preparar Email / Fixture Recap"'
+  );
+
+  // Debe incluir la navegación directa a la pestaña 3. Recap & Charter Party
+  assert.ok(
+    src.includes("setChartererCargoActiveTab('recap_cp')"),
+    'Debe permitir navegar directamente a 3. Recap & Charter Party desde el bloque de contacto'
+  );
+
+  // Debe contener el texto condicional según estado del Recap
+  assert.ok(
+    src.includes('Ver estado en Recap & Charter Party →'),
+    'Debe contener el literal "Ver estado en Recap & Charter Party →" cuando el recap no ha sido emitido'
+  );
+  assert.ok(
+    src.includes('Revisar y Confirmar Fixture Recap →'),
+    'Debe contener el literal "Revisar y Confirmar Fixture Recap →" cuando el recap fue emitido'
+  );
+
+  // Debe contener la nota informativa clara para el cargador
+  assert.ok(
+    src.includes('El Armador emitirá el Fixture Recap oficial desde su portal; podrás revisarlo y confirmarlo en la pestaña 3. Recap & Charter Party.'),
+    'Debe contener la nota aclaratoria sobre la emisión por parte del Armador'
+  );
+
+  // Debe contener los botones secundarios neutros sin mención a Fixture Recap
+  assert.ok(
+    src.includes('Escribir email'),
+    'Debe incluir el botón secundario neutro "Escribir email"'
+  );
+  assert.ok(
+    src.includes('Copiar resumen'),
+    'Debe incluir el botón secundario neutro "Copiar resumen"'
+  );
+});
+
+test('8. Mejora de visor de Recap: Muestra recap estructurado, sin recortes (whitespace-pre-wrap, break-words), título dinámico para canal DIRECT y limpia prefijo [OWNER_RECAP_PROPOSED]', () => {
+  const src = readFileSync(path.resolve('src/components/ShipperPortalWorkspace.jsx'), 'utf8');
+
+  // 1. Título dinámico para canal DIRECT
+  assert.ok(
+    src.includes('Fixture Recap Definitivo Emitido por el Armador'),
+    'Debe incluir el título "Fixture Recap Definitivo Emitido por el Armador" para canal DIRECT'
+  );
+  assert.ok(
+    src.includes('Fixture Recap Definitivo Transmitido por el Bróker'),
+    'Debe incluir el título "Fixture Recap Definitivo Transmitido por el Bróker" para canal BROKER'
+  );
+
+  // 2. Limpieza del prefijo [OWNER_RECAP_PROPOSED]
+  assert.ok(
+    src.includes('[OWNER_RECAP_PROPOSED]'),
+    'Debe manejar y limpiar el prefijo [OWNER_RECAP_PROPOSED]'
+  );
+
+  // 3. Formato legible sin recortes de una sola línea
+  assert.ok(
+    src.includes('whitespace-pre-wrap') && src.includes('break-words'),
+    'El visor de recap debe incluir whitespace-pre-wrap y break-words para evitar recortes'
+  );
+
+  // 4. Lectura estructurada con fallback a final_recap_json y owner_proposal_json
+  assert.ok(
+    src.includes('currentWf.final_recap_json') && src.includes('currentWf.owner_proposal_json'),
+    'Debe consultar final_recap_json con fallback a owner_proposal_json'
+  );
+});
+
+
