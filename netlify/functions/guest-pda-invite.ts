@@ -497,6 +497,71 @@ export default async (request: Request, _context: Context) => {
         [JSON.stringify([timelineEvent]), fixture.id]
       );
 
+      // If associated with an owner inquiry, automatically propagate to pda_owner_shares
+      if (fixture.owner_inquiry_id) {
+        try {
+          let realOwnerEmail = '';
+          let realOwnerName = '';
+          try {
+            const ownerLookup = await pool.query(
+              `SELECT o.name as org_name, o.contact_email, u.email as user_email, u.full_name
+               FROM cargo_inquiries ci
+               JOIN organizations o ON o.id = ci.owner_org_id
+               LEFT JOIN users u ON u.organization_id = o.id
+               WHERE ci.id::text = $1 LIMIT 1;`,
+              [String(fixture.owner_inquiry_id)]
+            );
+            if (ownerLookup.rows.length > 0) {
+              const oRow = ownerLookup.rows[0];
+              realOwnerEmail = oRow.user_email || oRow.contact_email || '';
+              realOwnerName = oRow.full_name || oRow.org_name || '';
+            }
+          } catch (_) {}
+
+          await pool.query(
+            `INSERT INTO pda_owner_shares (
+               fixture_id,
+               pda_source_id,
+               port_role,
+               port_name,
+               owner_email,
+               owner_name,
+               visibility_mode,
+               payload_json,
+               shared_by_user_id,
+               email_sent,
+               created_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, 'FULL_OFFICIAL', $7, 'AGENT_PORTAL', false, NOW());`,
+            [
+              String(fixture.owner_inquiry_id),
+              String(invite.id),
+              portRole,
+              portName,
+              realOwnerEmail,
+              realOwnerName,
+              JSON.stringify({
+                agency_name: sanitizedAgencyName,
+                agency_email: invite.invited_email,
+                contact_name: contact_name ? String(contact_name).trim() : null,
+                contact_phone: contact_phone ? String(contact_phone).trim() : null,
+                port_role: portRole,
+                port_name: portName,
+                total_pda_usd: parsedTotalPda,
+                currency: String(currency || 'USD').toUpperCase().trim(),
+                estimated_turnaround_days: estimated_turnaround_days != null && !isNaN(Number(estimated_turnaround_days)) ? Number(estimated_turnaround_days) : null,
+                breakdown,
+                notes: notes ? String(notes).trim() : null,
+                has_pdf: hasPdf,
+                pdf_file_name: hasPdf ? cleanFileName : null,
+                pdf_data_url: safeDataUrl,
+              }),
+            ]
+          );
+        } catch (shareErr) {
+          console.warn('[guest-pda-invite] Note saving to pda_owner_shares:', shareErr);
+        }
+      }
+
       // 7. Mark guest_invites as SUBMITTED
       await pool.query(
         `UPDATE guest_invites

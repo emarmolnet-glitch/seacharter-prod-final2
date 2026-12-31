@@ -1965,6 +1965,17 @@ export const EN_DICT = {
   "ZONA NO-SECA (FUERA ECA)": "NON-ECA ZONE (OUTSIDE ECA)",
   "ZONA NO-SECA (FUERA SECA)": "NON-ECA ZONE (OUTSIDE ECA)",
   "ZONA SECA / ECA ACTIVA": "SECA / ACTIVE ECA ZONE",
+  "Agentes & PDAs (POL / POD)": "Port Agents & PDAs (POL / POD)",
+  "Agentes POL": "POL Agents",
+  "Agentes POD": "POD Agents",
+  "PDAs Recibidas": "Received PDAs",
+  "Solicitar PDA": "Request PDA",
+  "Subir / Analizar PDF de PDA": "Upload / Analyze PDA PDF",
+  "Aplicar a Calculadora": "Apply to Calculator",
+  "✓ Aplicada a Calculadora": "✓ Applied to Calculator",
+  "Nueva PDA recibida": "New PDA received",
+  "Solicitud a agente manual": "Request to manual agent",
+  "Ver / Descargar PDF": "View / Download PDF",
   "Δ $0.00": "Δ $0.00"
 };
 export default EN_DICT;

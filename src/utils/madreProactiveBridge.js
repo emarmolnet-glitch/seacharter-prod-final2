@@ -681,6 +681,8 @@ export function mostrarAvisoCabeceraMadre(textoBreve, respuestaCompleta) {
   } catch (_) {}
 }
 
+export const mostrarGloboProactivo = mostrarAvisoCabeceraMadre;
+
 /**
  * Actualiza el contador y pulso silencioso en la cabecera / menú sin abrir MADRE ni disparar TTS.
  */

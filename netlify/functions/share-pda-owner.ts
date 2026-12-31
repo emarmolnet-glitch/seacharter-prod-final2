@@ -1,6 +1,7 @@
 import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { normalizeLanguageCode, buildSharePdaOwnerEmail } from './_shared/email-templates.js';
+import { extractOwnerSession, checkTenantAccess } from './_shared/owner-auth-helper.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -322,32 +323,114 @@ export default async (request: Request, context: Context): Promise<Response> => 
   await ensurePdaOwnerSharesTable(pool);
   const url = new URL(request.url);
 
+  // Role authorization check: Strictly block CHARTERER from accessing owner PDAs
+  const authSession = await extractOwnerSession(request).catch(() => null);
+  const headerRole = (request.headers.get('x-role') || '').trim().toUpperCase();
+  const effectiveRole = (authSession?.role || headerRole || 'BROKER').toUpperCase();
+
+  if (authSession?.role === 'CHARTERER' || headerRole === 'CHARTERER') {
+    return Response.json(
+      { ok: false, error: 'Acceso denegado. El rol Fletador (CHARTERER) no tiene acceso a las proformas o PDFs de PDA de los armadores (HTTP 403 Forbidden).' },
+      { status: 403, headers: CORS_HEADERS }
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // GET /api/share-pda-owner?fixture_id=...&owner_email=...&pol_name=...&pod_name=...
   // ---------------------------------------------------------------------------
   if (request.method === 'GET') {
     const fixtureId = url.searchParams.get('fixture_id');
+    const inquiryId = url.searchParams.get('inquiry_id') || url.searchParams.get('inquiryId');
     const ownerEmail = url.searchParams.get('owner_email');
     const polName = url.searchParams.get('pol_name');
     const podName = url.searchParams.get('pod_name');
 
-    if (!fixtureId && !ownerEmail) {
+    if (!fixtureId && !ownerEmail && !inquiryId) {
       return Response.json(
-        { ok: false, error: 'Se requiere el parámetro fixture_id o owner_email.' },
+        { ok: false, error: 'Se requiere el parámetro fixture_id, inquiry_id o owner_email.' },
         { status: 400, headers: CORS_HEADERS }
       );
+    }
+
+    if (inquiryId) {
+      const inqRes = await pool.query(`SELECT * FROM cargo_inquiries WHERE id::text = $1 LIMIT 1;`, [inquiryId]);
+      if (inqRes.rows.length === 0) {
+        return Response.json(
+          { ok: false, error: 'Consulta de carga no encontrada.' },
+          { status: 404, headers: CORS_HEADERS }
+        );
+      }
+      const inq = inqRes.rows[0];
+      if (effectiveRole === 'OWNER') {
+        const callerOrgId = (authSession?.organizationId || request.headers.get('x-organization-id') || '').trim();
+        const hasAccess = authSession
+          ? checkTenantAccess(authSession, String(inq.owner_org_id))
+          : Boolean(callerOrgId && String(inq.owner_org_id).toLowerCase() === callerOrgId.toLowerCase());
+
+        if (!hasAccess || !callerOrgId) {
+          return Response.json(
+            { ok: false, error: 'Acceso denegado. No puede acceder a las PDAs de otro armador (HTTP 403 Forbidden).' },
+            { status: 403, headers: CORS_HEADERS }
+          );
+        }
+      }
     }
 
     try {
       let rows: any[] = [];
 
-      // 1. Si viene fixture_id, priorizar coincidencia exacta por fixture_id
-      if (fixtureId) {
+      // 1. Si viene fixture_id o inquiry_id, priorizar coincidencia
+      if (fixtureId || inquiryId) {
+        const queryFix = fixtureId || inquiryId;
         const resFix = await pool.query(
-          `SELECT * FROM pda_owner_shares WHERE fixture_id = $1 ORDER BY created_at DESC, id DESC;`,
-          [fixtureId]
+          `SELECT * FROM pda_owner_shares WHERE fixture_id = $1 OR fixture_id = $2 OR fixture_id = ('INQ-' || $2) ORDER BY created_at DESC, id DESC;`,
+          [queryFix, inquiryId || fixtureId]
         );
         rows = resFix.rows || [];
+
+        // Integrar también cotizaciones registradas en timeline_events_json de broker_fixtures
+        try {
+          const bfRes = await pool.query(
+            `SELECT timeline_events_json, load_port, discharge_port FROM broker_fixtures WHERE owner_inquiry_id::text = $1 OR id::text = $2;`,
+            [inquiryId || '', fixtureId || '']
+          );
+          for (const bfr of bfRes.rows) {
+            let evs = [];
+            try {
+              evs = Array.isArray(bfr.timeline_events_json) ? bfr.timeline_events_json : JSON.parse(bfr.timeline_events_json || '[]');
+            } catch (_) {}
+            const pdaEvs = evs.filter((e: any) => e && (e.type === 'PDA_QUOTE_SUBMITTED' || e.event_type === 'PDA_QUOTE_SUBMITTED'));
+            for (const pev of pdaEvs) {
+              const existingMatch = rows.find((r: any) => r.pda_source_id && String(r.pda_source_id) === String(pev.invite_id || pev.id));
+              if (!existingMatch) {
+                rows.push({
+                  id: pev.id || pev.invite_id || `ev_${pev.submitted_at || Math.random()}`,
+                  fixture_id: fixtureId || inquiryId,
+                  pda_source_id: pev.invite_id || pev.id,
+                  port_role: pev.port_role || 'POL',
+                  port_name: pev.port || (pev.port_role === 'POD' ? bfr.discharge_port : bfr.load_port),
+                  owner_email: '',
+                  owner_name: '',
+                  visibility_mode: 'FULL_OFFICIAL',
+                  payload_json: {
+                    agency_name: pev.agency_name,
+                    agency_email: pev.agency_email,
+                    total_pda_usd: pev.total_pda_usd || pev.amount,
+                    currency: pev.currency || 'USD',
+                    breakdown: pev.breakdown || {},
+                    notes: pev.notes || '',
+                    has_pdf: Boolean(pev.has_pdf || pev.pdf_data_url),
+                    pdf_data_url: pev.pdf_data_url,
+                    pdf_file_name: pev.pdf_file_name,
+                    port_role: pev.port_role || 'POL',
+                    port_name: pev.port || (pev.port_role === 'POD' ? bfr.discharge_port : bfr.load_port),
+                  },
+                  created_at: pev.submitted_at || pev.at || new Date().toISOString(),
+                });
+              }
+            }
+          }
+        } catch (_) {}
       }
 
       // 2. Solo usar owner_email como fallback si NO se encontró nada por fixture_id (o si solo viene owner_email)
@@ -420,6 +503,31 @@ export default async (request: Request, context: Context): Promise<Response> => 
     }
 
     const lang = normalizeLanguageCode(body.lang || body.language || 'es');
+    const inquiryId = body.inquiry_id || body.inquiryId;
+
+    if (inquiryId) {
+      const inqRes = await pool.query(`SELECT * FROM cargo_inquiries WHERE id::text = $1 LIMIT 1;`, [String(inquiryId)]);
+      if (inqRes.rows.length === 0) {
+        return Response.json(
+          { ok: false, error: 'Consulta de carga no encontrada.' },
+          { status: 404, headers: CORS_HEADERS }
+        );
+      }
+      const inq = inqRes.rows[0];
+      if (effectiveRole === 'OWNER') {
+        const callerOrgId = (authSession?.organizationId || request.headers.get('x-organization-id') || '').trim();
+        const hasAccess = authSession
+          ? checkTenantAccess(authSession, String(inq.owner_org_id))
+          : Boolean(callerOrgId && String(inq.owner_org_id).toLowerCase() === callerOrgId.toLowerCase());
+
+        if (!hasAccess || !callerOrgId) {
+          return Response.json(
+            { ok: false, error: 'Acceso denegado. No puede gestionar PDAs de otro armador (HTTP 403 Forbidden).' },
+            { status: 403, headers: CORS_HEADERS }
+          );
+        }
+      }
+    }
     const {
       fixture_id,
       pda_source_id,
@@ -446,14 +554,30 @@ export default async (request: Request, context: Context): Promise<Response> => 
       shared_by_user_id,
     } = body;
 
-    if (!fixture_id || !String(fixture_id).trim()) {
+    const effectiveFixtureId = String(fixture_id || inquiryId || '').trim();
+    if (!effectiveFixtureId) {
       return Response.json(
-        { ok: false, error: 'El identificador del expediente (fixture_id) es obligatorio.' },
+        { ok: false, error: 'El identificador del expediente (fixture_id) o consulta (inquiry_id) es obligatorio.' },
         { status: 400, headers: CORS_HEADERS }
       );
     }
 
-    const normalizedOwnerEmail = String(owner_email || '').trim().toLowerCase();
+    let resolvedOwnerEmail = String(owner_email || body.owner_email || authSession?.email || '').trim().toLowerCase();
+    if (!resolvedOwnerEmail && inquiryId) {
+      try {
+        const orgRes = await pool.query(
+          `SELECT o.contact_email, u.email FROM cargo_inquiries ci
+           LEFT JOIN organizations o ON o.id = ci.owner_org_id
+           LEFT JOIN users u ON u.organization_id = o.id
+           WHERE ci.id::text = $1 LIMIT 1;`,
+          [String(inquiryId)]
+        );
+        if (orgRes.rows.length > 0) {
+          resolvedOwnerEmail = String(orgRes.rows[0].email || orgRes.rows[0].contact_email || '').trim().toLowerCase();
+        }
+      } catch (_) {}
+    }
+    const normalizedOwnerEmail = resolvedOwnerEmail;
     if (!normalizedOwnerEmail || !normalizedOwnerEmail.includes('@')) {
       return Response.json(
         { ok: false, error: 'Se requiere un email válido para el Armador.' },
@@ -461,7 +585,54 @@ export default async (request: Request, context: Context): Promise<Response> => 
       );
     }
 
-    const parsedTotalUsd = parseNumOrNull(total_pda_usd);
+    let effectiveBreakdown = breakdown || {};
+    let effectiveTotalUsd = parseNumOrNull(total_pda_usd);
+
+    if (has_pdf && pdf_data_url && (body.action === 'PARSE_PDF' || effectiveTotalUsd == null || effectiveTotalUsd <= 0)) {
+      try {
+        const rawB64 = extractBase64Content(pdf_data_url);
+        const buf = Buffer.from(rawB64, 'base64');
+        const { PDFParse } = await import('pdf-parse');
+        const parser = new PDFParse({ data: new Uint8Array(buf) });
+        const textRes = await parser.getText();
+        const text = textRes?.text || '';
+
+        const extractAmount = (rx: RegExp): number | null => {
+          const m = text.match(rx);
+          if (m && m[1]) {
+            const clean = m[1].replace(/,/g, '');
+            const num = parseFloat(clean);
+            return Number.isFinite(num) ? num : null;
+          }
+          return null;
+        };
+
+        const pDues = extractAmount(/(?:port\s*(?:&|and)?\s*harbour\s*dues|harbour\s*dues|tasas?\s*portuarias?)[^\d]*([\d,]+(?:\.\d+)?)/i);
+        const pilot = extractAmount(/(?:pilotage|practicaje)[^\d]*([\d,]+(?:\.\d+)?)/i);
+        const tow = extractAmount(/(?:towage|remolque)[^\d]*([\d,]+(?:\.\d+)?)/i);
+        const moor = extractAmount(/(?:mooring|amarre)[^\d]*([\d,]+(?:\.\d+)?)/i);
+        const agency = extractAmount(/(?:agency\s*fee|honorarios?\s*(?:de\s*)?agencia)[^\d]*([\d,]+(?:\.\d+)?)/i);
+        const other = extractAmount(/(?:other|marpol|sanitary|varios|otros?)[^\d]*([\d,]+(?:\.\d+)?)/i);
+        const tot = extractAmount(/(?:total\s*(?:amount|pda|disbursements?)?|total\s*(?:usd|eur|\$))[^\d]*([\d,]+(?:\.\d+)?)/i);
+
+        effectiveBreakdown = {
+          port_dues_usd: pDues ?? effectiveBreakdown.port_dues_usd ?? null,
+          pilotage_usd: pilot ?? effectiveBreakdown.pilotage_usd ?? null,
+          towage_usd: tow ?? effectiveBreakdown.towage_usd ?? null,
+          mooring_usd: moor ?? effectiveBreakdown.mooring_usd ?? null,
+          agency_fee_usd: agency ?? effectiveBreakdown.agency_fee_usd ?? null,
+          other_usd: other ?? effectiveBreakdown.other_usd ?? null,
+        };
+
+        if (tot != null && tot > 0) {
+          effectiveTotalUsd = tot;
+        }
+      } catch (pdfErr) {
+        console.warn('[share-pda-owner] PDF parse notice:', pdfErr);
+      }
+    }
+
+    const parsedTotalUsd = effectiveTotalUsd != null && effectiveTotalUsd > 0 ? effectiveTotalUsd : parseNumOrNull(total_pda_usd);
     if (parsedTotalUsd == null || parsedTotalUsd <= 0) {
       return Response.json(
         { ok: false, error: 'El importe total de la PDA debe ser un número superior a 0.' },
@@ -488,7 +659,7 @@ export default async (request: Request, context: Context): Promise<Response> => 
       total_pda_usd: parsedTotalUsd,
       currency,
       estimated_turnaround_days,
-      breakdown,
+      breakdown: effectiveBreakdown,
       notes,
       agency_name,
       agency_email,
@@ -532,7 +703,7 @@ export default async (request: Request, context: Context): Promise<Response> => 
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
         RETURNING *;`,
         [
-          String(fixture_id),
+          effectiveFixtureId,
           pda_source_id ? String(pda_source_id) : null,
           normalizedRole,
           String(cleanPayload.port_name || port_name || normalizedRole),
@@ -615,7 +786,8 @@ export default async (request: Request, context: Context): Promise<Response> => 
       const emailHtml = emailData.html;
       const emailSubject = emailData.subject;
 
-      if (resendApiKey) {
+      const shouldSendEmail = body.action !== 'PARSE_PDF' && body.send_email !== false && body.sendEmail !== false;
+      if (resendApiKey && shouldSendEmail) {
         try {
           const resendPayload: any = {
             from: resendFromEmail,

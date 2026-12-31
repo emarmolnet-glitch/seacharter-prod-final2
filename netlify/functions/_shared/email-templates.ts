@@ -1659,10 +1659,12 @@ export function buildSharePdaOwnerEmail(params: SharePdaOwnerEmailParams): Email
       eyebrow: 'SeaCharter Core PRO · Brokerage Desk',
       title: 'Proforma de Costes Portuarios (PDA)',
       fileRef: `Expediente: ${params.fixtureRef} · Escala ${params.portRole}`,
-      badgeOfficial: 'PROFORMA OFICIAL DE AGENCIA CONSIGNATARIA',
-      badgeBlind: 'ESTIMACIÓN ZERO-LEAK PROTEGIDA',
+      badgeOfficial: 'PROFORMA OFICIAL DE AGENCIA CONSIGNATARIA (PDF ADJUNTO)',
+      badgeBlind: 'MODO CIEGO ZERO-LEAK · ESTIMACIÓN PROTEGIDA',
       salutation: `Estimado/a ${params.ownerName || 'Armador'},`,
-      intro: `Le facilitamos a continuación el desglose de costes portuarios proforma (PDA) estimado para la escala de su buque en <strong>${escapeHtml(params.portName)}</strong> (${escapeHtml(params.portRole)}):`,
+      intro: isOfficial
+        ? `Le facilitamos a continuación el desglose de costes portuarios proforma (PDA) oficial (se adjunta en formato PDF) para la escala de su buque en <strong>${escapeHtml(params.portName)}</strong> (${escapeHtml(params.portRole)}):`
+        : `Le facilitamos a continuación el desglose de costes portuarios proforma (PDA) estimado en Modo Ciego Zero-Leak para la escala de su buque en <strong>${escapeHtml(params.portName)}</strong> (${escapeHtml(params.portRole)}):`,
       totalLabel: 'Total Proforma PDA Estimado:',
       breakdownTitle: 'Desglose de Partidas Principales',
       lblPortDues: 'Tasas Portuarias / Port Dues',
@@ -1678,7 +1680,7 @@ export function buildSharePdaOwnerEmail(params: SharePdaOwnerEmailParams): Email
       agencyEmailLbl: 'Email:',
       agencyPhoneLbl: 'Teléfono:',
       cta: 'Ver Proforma PDA en Portal Armador ➔',
-      footerZeroLeak: 'Aviso Zero-Leak: Proforma facilitada bajo protocolo de fletamento marítimo confidencial para optimización de costes y análisis de rentabilidad (TCE).',
+      footerZeroLeak: 'Aviso Zero-Leak: Proforma facilitada en Modo Ciego Zero-Leak bajo protocolo de fletamento marítimo confidencial para optimización de costes y análisis de rentabilidad (TCE).',
     },
     en: {
       subject: `Port Disbursement Account (PDA) Proforma · ${params.portName} (${params.portRole}) · File ${params.fixtureRef} · SeaCharter Core PRO`,
