@@ -2660,6 +2660,13 @@ export function GlobalMadreDrawer({
   // Global event bridge
   useEffect(() => {
     const handleToggle = () => {
+      if (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+        if (typeof window.openPlanUpgradeModal === 'function') {
+          window.openPlanUpgradeModal('Asistente IA MADRE (Exclusivo Plan Cargador PRO)');
+        }
+        stopCurrentAudio();
+        return;
+      }
       setIsMadreOpen((prev) => {
         const nextState = !prev;
         if (!nextState) {
@@ -2675,6 +2682,13 @@ export function GlobalMadreDrawer({
     // en el botón de su avatar en el Header o si invoca el sistema mediante el Wake Word por voz.
     // Nunca debe reaccionar abriéndose solo tras terminar un cálculo o estimación en SeaCharter.
     const handleOpen = (e) => {
+      if (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+        if (typeof window.openPlanUpgradeModal === 'function') {
+          window.openPlanUpgradeModal('Asistente IA MADRE (Exclusivo Plan Cargador PRO)');
+        }
+        stopCurrentAudio();
+        return;
+      }
       if (e?.detail?.fromCalculation || e?.fromCalculation || e?.detail?.fromHydration || e?.fromHydration) {
         console.warn('[MADRE] Apertura automática por cálculo/hidratación bloqueada según directriz de gobernanza.');
         return;
@@ -2686,6 +2700,13 @@ export function GlobalMadreDrawer({
     };
 
     const handleWakeWord = () => {
+      if (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+        if (typeof window.openPlanUpgradeModal === 'function') {
+          window.openPlanUpgradeModal('Asistente IA MADRE (Exclusivo Plan Cargador PRO)');
+        }
+        stopCurrentAudio();
+        return;
+      }
       // Apertura permitida: Invocación explícita mediante Wake Word por voz
       setIsMadreOpen(true);
       setIsExpanded(true);
@@ -2697,6 +2718,13 @@ export function GlobalMadreDrawer({
     };
 
     const handleScanEvent = (e) => {
+      if (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+        if (typeof window.openPlanUpgradeModal === 'function') {
+          window.openPlanUpgradeModal('Asistente IA MADRE (Exclusivo Plan Cargador PRO)');
+        }
+        stopCurrentAudio();
+        return;
+      }
       setIsMadreOpen(true);
       setIsExpanded(true);
       const question = e?.detail?.userFocusQuestion ?? inputValueRef.current ?? (inputRef?.current?.value || '');
@@ -2746,6 +2774,7 @@ export function GlobalMadreDrawer({
   }, []);
 
   const speakText = async (text, stateForVoice = null) => {
+    if (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) return;
     if (voiceStateRef.current.muted || !voiceStateRef.current.open) return;
     try {
       stopCurrentAudio();
@@ -2889,6 +2918,12 @@ export function GlobalMadreDrawer({
   };
 
   const handleMicClick = () => {
+    if (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+      if (typeof window.openPlanUpgradeModal === 'function') {
+        window.openPlanUpgradeModal('Asistente IA MADRE (Exclusivo Plan Cargador PRO)');
+      }
+      return;
+    }
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       maritimeAlert('Reconocimiento de voz no soportado.');
@@ -2916,6 +2951,12 @@ export function GlobalMadreDrawer({
   };
 
   const handleSendMessage = async (overrideText = null) => {
+    if (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+      if (typeof window.openPlanUpgradeModal === 'function') {
+        window.openPlanUpgradeModal('Asistente IA MADRE (Exclusivo Plan Cargador PRO)');
+      }
+      return;
+    }
     const queryText = (typeof overrideText === 'string' ? overrideText : inputValue).trim();
     if (!queryText || isLoading) return;
 
@@ -3499,7 +3540,7 @@ export function GlobalMadreDrawer({
 
   const isRtl = typeof document !== 'undefined' && (document.documentElement.dir === 'rtl' || document.documentElement.getAttribute('dir') === 'rtl');
 
-  if (!isMadreOpen) return null;
+  if (!isMadreOpen || (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode())) return null;
 
   return (
     <Draggable nodeRef={nodeRef} handle=".drag-handle" cancel="button, .madre-header-controls">

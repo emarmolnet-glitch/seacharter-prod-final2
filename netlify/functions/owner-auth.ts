@@ -109,6 +109,10 @@ export default async (request: Request, _context: Context) => {
         ? 'Charter Core PRO'
         : (isSuperUser ? (auth.session.orgName || 'Charter Core PRO') : auth.session.orgName);
 
+      const effectivePlanTier = isSuperUser
+        ? 'ADMIN'
+        : (auth.session.planTier || (auth.session.orgType === 'CHARTERER' ? 'CHARTERER_60' : auth.session.orgType));
+
       const subStatus = effectiveSubStatus;
       const trialEndsAt = subStatus === 'TRIAL'
         ? computeTrialEndsAt(auth.session.trialEndsAt)
@@ -126,14 +130,31 @@ export default async (request: Request, _context: Context) => {
           id: auth.session.organizationId,
           name: effectiveOrgName,
           orgType: isSuperUser ? 'ADMIN' : auth.session.orgType,
+          org_type: isSuperUser ? 'ADMIN' : auth.session.orgType,
           subscriptionStatus: effectiveSubStatus,
           subscription_status: effectiveSubStatus,
+          planTier: effectivePlanTier,
+          plan_tier: effectivePlanTier,
           trialEndsAt: isSuperUser ? null : trialEndsAt,
           vettingStatus: isSuperUser ? 'VERIFIED' : auth.session.vettingStatus,
           taxIdVat: auth.session.taxIdVat || null,
           fiscalAddress: auth.session.fiscalAddress || null,
           contactEmail: auth.session.contactEmail || null,
           countryCode: auth.session.countryCode || null,
+        },
+        session: {
+          token: auth.session.userId,
+          userId: auth.session.userId,
+          organizationId: auth.session.organizationId,
+          role: effectiveRole,
+          email: auth.session.email,
+          fullName: auth.session.fullName,
+          orgName: effectiveOrgName,
+          subscriptionStatus: effectiveSubStatus,
+          subscription_status: effectiveSubStatus,
+          planTier: effectivePlanTier,
+          plan_tier: effectivePlanTier,
+          trialEndsAt: isSuperUser ? null : trialEndsAt,
         }
       }, {
         headers: { 'Access-Control-Allow-Origin': '*' }
@@ -187,7 +208,10 @@ export default async (request: Request, _context: Context) => {
           o.org_type,
           o.subscription_status,
           o.trial_ends_at,
-          o.vetting_status
+          o.vetting_status,
+          o.plan_tier,
+          o.kyc_status,
+          o.kyc_level
         FROM users u
         JOIN organizations o ON u.organization_id = o.id
         WHERE u.is_active = true
@@ -457,14 +481,15 @@ export default async (request: Request, _context: Context) => {
         }
 
         const trialDays = Number(body.trial_days || body.trialDays) || 15;
+        const regPlanTier = targetRole === 'CHARTERER' ? 'CHARTERER_60' : (targetRole === 'OWNER' ? 'OWNER' : (targetRole === 'BROKER' ? 'BROKER' : 'AGENT'));
 
         let org: any;
         try {
           const orgRes = await pool.query(`
-            INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, trial_ends_at, trial_days)
-            VALUES (gen_random_uuid(), $1, $2, 'TRIAL', 'PENDING', NOW() + INTERVAL '15 days', $3)
-            RETURNING id, name, org_type, subscription_status, trial_ends_at, trial_days, vetting_status;
-          `, [companyName, orgType, trialDays]);
+            INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, trial_ends_at, trial_days, plan_tier)
+            VALUES (gen_random_uuid(), $1, $2, 'TRIAL', 'PENDING', NOW() + INTERVAL '15 days', $3, $4)
+            RETURNING id, name, org_type, subscription_status, trial_ends_at, trial_days, vetting_status, plan_tier;
+          `, [companyName, orgType, trialDays, regPlanTier]);
           org = orgRes.rows[0];
         } catch (orgErr: any) {
           const errMsg = String(orgErr?.message || '');
@@ -637,6 +662,9 @@ export default async (request: Request, _context: Context) => {
             fullName: user.full_name,
             orgName: user.org_name,
             subscriptionStatus: user.subscription_status || 'TRIAL',
+            subscription_status: user.subscription_status || 'TRIAL',
+            planTier: regPlanTier,
+            plan_tier: regPlanTier,
             trialEndsAt: computeTrialEndsAt(user.trial_ends_at),
           },
           user: {
@@ -651,6 +679,8 @@ export default async (request: Request, _context: Context) => {
             orgType: user.org_type,
             subscriptionStatus: user.subscription_status || 'TRIAL',
             subscription_status: user.subscription_status || 'TRIAL',
+            planTier: regPlanTier,
+            plan_tier: regPlanTier,
             trialEndsAt: computeTrialEndsAt(user.trial_ends_at),
             trial_ends_at: user.trial_ends_at,
             trial_days: trialDays,
@@ -899,48 +929,74 @@ export default async (request: Request, _context: Context) => {
         }
       }
 
-      const effectiveRole = isSuperUser ? 'SUPER_ADMIN' : finalRole;
-      const effectiveOrgType = isSuperUser ? 'ADMIN' : finalOrgType;
-      const effectiveSubStatus = isSuperUser ? 'ACTIVE' : subStatus;
-      const effectiveOrgName = String(user.email || '').toLowerCase() === 'chartering@chartercorepro.com'
-        ? 'Charter Core PRO'
-        : (isSuperUser ? (user.org_name || 'Charter Core PRO') : user.org_name);
+        let effectivePlanTier: string;
+        const orgTypeStr = String(finalOrgType || '').toUpperCase();
+        const rawPlanTier = user.plan_tier ? String(user.plan_tier).trim().toUpperCase() : null;
+        if (isSuperUser || finalRole === 'SUPER_ADMIN' || finalRole === 'ADMIN' || orgTypeStr === 'ADMIN') {
+          effectivePlanTier = rawPlanTier || 'ADMIN';
+        } else if (orgTypeStr === 'CHARTERER' || finalRole === 'CHARTERER') {
+          effectivePlanTier = rawPlanTier === 'CHARTERER_PRO' ? 'CHARTERER_PRO' : 'CHARTERER_60';
+        } else if (orgTypeStr === 'OWNER' || finalRole === 'OWNER') {
+          effectivePlanTier = rawPlanTier || 'OWNER';
+        } else if (orgTypeStr === 'BROKER' || finalRole === 'BROKER') {
+          effectivePlanTier = rawPlanTier || 'BROKER';
+        } else if (orgTypeStr === 'AGENT' || orgTypeStr === 'PORT_AGENT' || finalRole === 'AGENT') {
+          effectivePlanTier = rawPlanTier || 'AGENT';
+        } else {
+          effectivePlanTier = rawPlanTier || 'CHARTERER_60';
+        }
 
-      return Response.json({
-        success: true,
-        message: `Sesión iniciada con éxito como ${effectiveRole} (${effectiveOrgName}).`,
-        session: {
-          token: user.user_id,
-          userId: user.user_id,
-          organizationId: user.organization_id,
-          role: effectiveRole,
-          email: user.email,
-          fullName: user.full_name,
-          orgName: effectiveOrgName,
-          subscriptionStatus: effectiveSubStatus,
-          trialEndsAt: isSuperUser ? null : trialEndsAt,
-          trial_days: finalTrialDays,
-        },
-        user: {
-          id: user.user_id,
-          email: user.email,
-          fullName: user.full_name,
-          role: effectiveRole,
-        },
-        organization: {
-          id: user.organization_id,
-          name: effectiveOrgName,
-          orgType: effectiveOrgType,
-          org_type: effectiveOrgType,
-          subscriptionStatus: effectiveSubStatus,
-          subscription_status: effectiveSubStatus,
-          trialEndsAt: isSuperUser ? null : trialEndsAt,
-          trial_ends_at: isSuperUser ? null : finalTrialEndsAt,
-          trial_days: finalTrialDays,
-          vettingStatus: isSuperUser ? 'VERIFIED' : user.vetting_status,
-          linked_company_id: effectiveLinkedCompanyId || null,
-          linkedCompanyId: effectiveLinkedCompanyId || null,
-        },
+        const effectiveRole = isSuperUser ? 'SUPER_ADMIN' : finalRole;
+        const effectiveOrgType = isSuperUser ? 'ADMIN' : finalOrgType;
+        const effectiveSubStatus = isSuperUser ? 'ACTIVE' : subStatus;
+        const effectiveOrgName = String(user.email || '').toLowerCase() === 'chartering@chartercorepro.com'
+          ? 'Charter Core PRO'
+          : (isSuperUser ? (user.org_name || 'Charter Core PRO') : user.org_name);
+
+        return Response.json({
+          success: true,
+          message: `Sesión iniciada con éxito como ${effectiveRole} (${effectiveOrgName}).`,
+          session: {
+            token: user.user_id,
+            userId: user.user_id,
+            organizationId: user.organization_id,
+            role: effectiveRole,
+            email: user.email,
+            fullName: user.full_name,
+            orgName: effectiveOrgName,
+            subscriptionStatus: effectiveSubStatus,
+            subscription_status: effectiveSubStatus,
+            planTier: effectivePlanTier,
+            plan_tier: effectivePlanTier,
+            trialEndsAt: isSuperUser ? null : trialEndsAt,
+            trial_days: finalTrialDays,
+          },
+          user: {
+            id: user.user_id,
+            email: user.email,
+            fullName: user.full_name,
+            role: effectiveRole,
+          },
+          organization: {
+            id: user.organization_id,
+            name: effectiveOrgName,
+            orgType: effectiveOrgType,
+            org_type: effectiveOrgType,
+            subscriptionStatus: effectiveSubStatus,
+            subscription_status: effectiveSubStatus,
+            planTier: effectivePlanTier,
+            plan_tier: effectivePlanTier,
+            trialEndsAt: isSuperUser ? null : trialEndsAt,
+            trial_ends_at: isSuperUser ? null : finalTrialEndsAt,
+            trial_days: finalTrialDays,
+            vettingStatus: isSuperUser ? 'VERIFIED' : user.vetting_status,
+            kycStatus: user.kyc_status || null,
+            kyc_status: user.kyc_status || null,
+            kycLevel: Number(user.kyc_level ?? 0),
+            kyc_level: Number(user.kyc_level ?? 0),
+            linked_company_id: effectiveLinkedCompanyId || null,
+            linkedCompanyId: effectiveLinkedCompanyId || null,
+          },
         trial_days: finalTrialDays,
         synced_vessels_count,
         linked_company_id: effectiveLinkedCompanyId || null,

@@ -367,6 +367,66 @@ export default async function handler(request: Request, context: Context) {
       const queryRole = url.searchParams.get('role')?.trim()?.toUpperCase();
 
       const effectiveRole = resolveUserRole(request, session, queryRole);
+      const chartererOrgId = session?.organizationId || request.headers.get('x-organization-id')?.trim() || url.searchParams.get('organization_id')?.trim();
+
+      // Zero-Leak Commercial Isolation for CHARTERER:
+      // Charterer can only ever access recaps linked to their own cargo inquiries (ci.charterer_org_id = session.organizationId)
+      // Both in DIRECT channel (fixture_id IS NULL) and in BROKER channel (fixture_id IS NOT NULL) using LEFT JOIN.
+      if (effectiveRole === 'CHARTERER' && chartererOrgId && isValidUuid(chartererOrgId)) {
+        const cConditions: string[] = [`ci.charterer_org_id = $1::uuid`];
+        const cValues: any[] = [chartererOrgId];
+        let cIdx = 2;
+
+        if (workflowId) {
+          cConditions.push(`fr.id::text = $${cIdx}::text`);
+          cValues.push(workflowId);
+          cIdx++;
+        } else if (inquiryId && isValidUuid(inquiryId)) {
+          cConditions.push(`fr.inquiry_id = $${cIdx}::uuid`);
+          cValues.push(inquiryId);
+          cIdx++;
+        } else if (fixtureId) {
+          cConditions.push(`fr.fixture_id::text = $${cIdx}::text`);
+          cValues.push(fixtureId);
+          cIdx++;
+        } else {
+          // Historial de Recaps: include all records in valid stages, both DIRECT (fixture_id IS NULL) and BROKER
+          cConditions.push(`fr.workflow_stage = ANY(ARRAY['FINAL_RECAP_SENT_TO_CHARTERER'::text, 'RECAP_ACCEPTED_BY_CHARTERER'::text, 'CP_SENT_FOR_VERIFICATION'::text, 'CP_FINAL_ISSUED'::text])`);
+        }
+
+        const cWhere = `WHERE ${cConditions.join(' AND ')}`;
+        const cQuery = `
+          SELECT fr.*,
+                 ci.pol_name,
+                 ci.pod_name,
+                 ci.cargo_product,
+                 ci.cargo_qty_mt,
+                 ci.freight_terms,
+                 bf.cargo_route_id,
+                 bf.contract_ref,
+                 bf.client_company,
+                 bf.linked_vessel_name,
+                 bf.linked_vessel_imo
+          FROM fixture_recaps fr
+          JOIN cargo_inquiries ci ON fr.inquiry_id = ci.id
+          LEFT JOIN broker_fixtures bf ON fr.fixture_id::text = bf.id::text
+          ${cWhere}
+          ORDER BY fr.updated_at DESC, fr.id DESC
+          LIMIT 50;
+        `;
+
+        const cRes = await pool.query(cQuery, cValues);
+        const rows = cRes.rows || [];
+        const enrichedRows = await Promise.all(rows.map((r: any) => enrichWorkflowWithFixture(r, pool)));
+        const workflows = enrichedRows.map((r: any) => sanitizeWorkflowForRole(r, effectiveRole));
+
+        return corsResponse(request, {
+          success: true,
+          role: effectiveRole,
+          workflows,
+          count: workflows.length,
+        });
+      }
 
       const conditions: string[] = [];
       const values: any[] = [];

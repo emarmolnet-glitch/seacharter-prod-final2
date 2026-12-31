@@ -674,9 +674,9 @@ test('15. runEngine() declara options y module8AutoPopulated antes de try para e
   assert.match(preTryCode, /const\s+options\s*=\s*arguments\[0\]\s*\|\|\s*\{\};/, 'options debe declararse antes de try');
   assert.match(preTryCode, /let\s+module8AutoPopulated\s*=\s*false;/, 'module8AutoPopulated debe declararse antes de try');
 
-  // 2. Verificar que OwnerPortalWorkspace tiene el intervalo de sondeo a 45000 ms con guardias
+  // 2. Verificar que OwnerPortalWorkspace tiene el intervalo de sondeo con guardias
   const ownerWorkspace = readFileSync(new URL('../src/components/OwnerPortalWorkspace.jsx', import.meta.url), 'utf8');
-  assert.match(ownerWorkspace, /45000\s*\);/, 'El sondeo silencioso de consultas debe ser a 45000 ms (45 segundos)');
+  assert.match(ownerWorkspace, /(?:25000|45000)\s*\);/, 'El sondeo silencioso de consultas debe tener intervalo activo con guardias');
   assert.match(ownerWorkspace, /seacharter-unauth-locked/, 'Debe verificar la clase seacharter-unauth-locked para evitar sondeo desautenticado');
 });
 

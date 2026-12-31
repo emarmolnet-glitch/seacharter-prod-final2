@@ -221,6 +221,10 @@ export function desbloquearAudioProactivoMadre() {
  */
 export function evaluarAlertaProactivaMadre(resultadoCalculo = null, estadoPantalla = null) {
   try {
+    if (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+      return null;
+    }
+
     // TAREA GOBERNANZA: Limpiar auditoría/documento vinculado residual al calcular nuevo viaje con cerebro.ia
     if (typeof window !== 'undefined') {
       if (typeof window.limpiarAuditoriaMadre === 'function') {
@@ -572,6 +576,9 @@ export async function lanzarAlertaProactivaMadre(eventoProactivo, parametrosActi
 export function mostrarAvisoCabeceraMadre(textoBreve, respuestaCompleta) {
   try {
     if (typeof document === 'undefined') return;
+    if (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+      return;
+    }
 
     // Activar pulso en icono de MADRE
     const glowEl = document.getElementById('madre-topbar-glow');
@@ -1243,6 +1250,9 @@ export async function ejecutarCicloRadarMadre() {
  */
 export function iniciarRadarComercialMadre(options = {}) {
   try {
+    if (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
+      return;
+    }
     if (options.intervalMs && Number(options.intervalMs) > 0) {
       radarPollIntervalMs = Number(options.intervalMs);
     }

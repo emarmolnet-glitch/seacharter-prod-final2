@@ -1728,6 +1728,7 @@ export const SUPPLEMENTAL_DICT = {
 
   // Modal de Upgrade / Plan Cargador Básico (60€)
   'Cargador Básico (60€)': 'Basic Charterer (60€)',
+  'Cargador PRO (350€)': 'Charterer PRO (350€)',
   'FUNCIÓN NO INCLUIDA': 'FEATURE NOT INCLUDED',
   'Mejora tu suscripción a SeaCharter': 'Upgrade your SeaCharter subscription',
   'TU PLAN ACTUAL': 'YOUR CURRENT PLAN',

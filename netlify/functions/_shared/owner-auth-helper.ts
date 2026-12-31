@@ -12,6 +12,7 @@ export interface OwnerSessionContext {
   subscriptionStatus: string;
   trialEndsAt: string | null;
   vettingStatus: string;
+  planTier?: string;
   taxIdVat?: string | null;
   fiscalAddress?: string | null;
   contactEmail?: string | null;
@@ -43,6 +44,7 @@ export async function ensureSeedData(pool: Pool): Promise<boolean> {
   try {
     // 0. Ensure KYC columns on organizations table exist
     await pool.query(`
+      ALTER TABLE organizations ADD COLUMN IF NOT EXISTS plan_tier text;
       ALTER TABLE organizations ADD COLUMN IF NOT EXISTS databridge_company_id integer;
       ALTER TABLE organizations ADD COLUMN IF NOT EXISTS tax_id_vat text;
       ALTER TABLE organizations ADD COLUMN IF NOT EXISTS country_code char(2);
@@ -101,43 +103,47 @@ export async function ensureSeedData(pool: Pool): Promise<boolean> {
 
     // 1. Check or insert Admin Org
     await pool.query(`
-      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status)
-      VALUES ($1, 'Rodahmar Maritime Operations SL', 'ADMIN', 'ACTIVE', 'VERIFIED')
+      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, plan_tier)
+      VALUES ($1, 'Rodahmar Maritime Operations SL', 'ADMIN', 'ACTIVE', 'VERIFIED', 'ADMIN')
       ON CONFLICT (id) DO UPDATE SET
         org_type = 'ADMIN',
         subscription_status = 'ACTIVE',
-        vetting_status = 'VERIFIED';
+        vetting_status = 'VERIFIED',
+        plan_tier = COALESCE(organizations.plan_tier, 'ADMIN');
     `, [RDM_ADMIN_ORG_ID]);
 
     // 2. Check or insert Owner Org
     await pool.query(`
-      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, tax_id_vat, country_code, fiscal_address, contact_email)
-      VALUES ($1, 'Naviera Atlántico Sur SL', 'OWNER', 'ACTIVE', 'VERIFIED', 'B98765432', 'ES', 'Paseo del Muelle 12, 39004 Santander, España', 'chartering@atlanticosur.com')
+      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, tax_id_vat, country_code, fiscal_address, contact_email, plan_tier)
+      VALUES ($1, 'Naviera Atlántico Sur SL', 'OWNER', 'ACTIVE', 'VERIFIED', 'B98765432', 'ES', 'Paseo del Muelle 12, 39004 Santander, España', 'chartering@atlanticosur.com', 'OWNER')
       ON CONFLICT (id) DO UPDATE SET
         tax_id_vat = COALESCE(organizations.tax_id_vat, EXCLUDED.tax_id_vat),
         fiscal_address = COALESCE(organizations.fiscal_address, EXCLUDED.fiscal_address),
-        contact_email = COALESCE(organizations.contact_email, EXCLUDED.contact_email);
+        contact_email = COALESCE(organizations.contact_email, EXCLUDED.contact_email),
+        plan_tier = COALESCE(organizations.plan_tier, 'OWNER');
     `, [DEMO_OWNER_ORG_ID]);
 
     // 3. Check or insert Charterer Org
     await pool.query(`
-      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, tax_id_vat, country_code, kyc_level, kyc_status)
-      VALUES ($1, 'Glencore Agriculture B.V.', 'CHARTERER', 'ACTIVE', 'VERIFIED', 'NL807212345B01', 'NL', 2, 'VERIFIED_L2')
+      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, tax_id_vat, country_code, kyc_level, kyc_status, plan_tier)
+      VALUES ($1, 'Glencore Agriculture B.V.', 'CHARTERER', 'ACTIVE', 'VERIFIED', 'NL807212345B01', 'NL', 2, 'VERIFIED_L2', 'CHARTERER_60')
       ON CONFLICT (id) DO UPDATE SET
         tax_id_vat = COALESCE(organizations.tax_id_vat, EXCLUDED.tax_id_vat),
         country_code = COALESCE(organizations.country_code, EXCLUDED.country_code),
         kyc_level = CASE WHEN organizations.kyc_level = 0 THEN EXCLUDED.kyc_level ELSE organizations.kyc_level END,
-        kyc_status = CASE WHEN organizations.kyc_status = 'UNVERIFIED' THEN EXCLUDED.kyc_status ELSE organizations.kyc_status END;
+        kyc_status = CASE WHEN organizations.kyc_status = 'UNVERIFIED' THEN EXCLUDED.kyc_status ELSE organizations.kyc_status END,
+        plan_tier = COALESCE(organizations.plan_tier, 'CHARTERER_60');
     `, [DEMO_CHARTERER_ORG_ID]);
 
     // 4. Check or insert Broker Org
     await pool.query(`
-      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, country_code, contact_email)
-      VALUES ($1, 'SeaCharter Broker Desk PRO SL', 'BROKER', 'ACTIVE', 'VERIFIED', 'ES', 'broker@seacharter.com')
+      INSERT INTO organizations (id, name, org_type, subscription_status, vetting_status, country_code, contact_email, plan_tier)
+      VALUES ($1, 'SeaCharter Broker Desk PRO SL', 'BROKER', 'ACTIVE', 'VERIFIED', 'ES', 'broker@seacharter.com', 'BROKER')
       ON CONFLICT (id) DO UPDATE SET
         org_type = 'BROKER',
         subscription_status = 'ACTIVE',
-        vetting_status = 'VERIFIED';
+        vetting_status = 'VERIFIED',
+        plan_tier = COALESCE(organizations.plan_tier, 'BROKER');
     `, [DEMO_BROKER_ORG_ID]);
 
     // 5. Ensure users exist
@@ -349,6 +355,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
   const selContact = hasOrgCol('contact_email') ? 'o.contact_email' : 'NULL AS contact_email';
   const selCountry = hasOrgCol('country_code') ? 'o.country_code' : 'NULL AS country_code';
   const selLinked = hasOrgCol('linked_company_id') ? 'o.linked_company_id' : 'NULL AS linked_company_id';
+  const selPlanTier = hasOrgCol('plan_tier') ? 'o.plan_tier' : 'NULL AS plan_tier';
 
   let query = `
     SELECT 
@@ -367,7 +374,8 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
       ${selFiscal},
       ${selContact},
       ${selCountry},
-      ${selLinked}
+      ${selLinked},
+      ${selPlanTier}
     FROM users u
     LEFT JOIN organizations o ON u.organization_id = o.id
   `;
@@ -420,6 +428,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
           subscriptionStatus: 'ACTIVE',
           trialEndsAt: null,
           vettingStatus: 'VERIFIED',
+          planTier: 'ADMIN',
         };
       }
     } else if (candidateRole === 'CHARTERER' || (!candidateRole && url.pathname.includes('/charterer/'))) {
@@ -442,6 +451,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
           subscriptionStatus: 'ACTIVE',
           trialEndsAt: null,
           vettingStatus: 'VERIFIED',
+          planTier: 'CHARTERER_60',
         };
       }
     } else if (candidateRole === 'OWNER' || (!candidateRole && url.pathname.includes('/owner/'))) {
@@ -464,6 +474,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
           subscriptionStatus: 'ACTIVE',
           trialEndsAt: null,
           vettingStatus: 'VERIFIED',
+          planTier: 'OWNER',
         };
       }
     } else if (candidateRole === 'BROKER') {
@@ -482,6 +493,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
           subscriptionStatus: 'ACTIVE',
           trialEndsAt: null,
           vettingStatus: 'VERIFIED',
+          planTier: 'BROKER',
         };
       }
     } else {
@@ -503,6 +515,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
           subscriptionStatus: 'ACTIVE',
           trialEndsAt: null,
           vettingStatus: 'VERIFIED',
+          planTier: 'ADMIN',
         };
       }
     }
@@ -517,6 +530,28 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
   const effectiveRole = isDbAdmin
     ? (row.role as 'SUPER_ADMIN' | 'ADMIN')
     : (candidateRole === 'CHARTERER' ? 'CHARTERER' : candidateRole === 'BROKER' ? 'BROKER' : row.role) as 'SUPER_ADMIN' | 'ADMIN' | 'OWNER' | 'CHARTERER' | 'BROKER';
+
+  let resolvedPlanTier: string;
+  const orgTypeStr = String(row.org_type || '').toUpperCase();
+  const rawTier = row.plan_tier ? String(row.plan_tier).trim().toUpperCase() : null;
+
+  if (isDbAdmin || effectiveRole === 'SUPER_ADMIN' || effectiveRole === 'ADMIN' || orgTypeStr === 'ADMIN') {
+    resolvedPlanTier = rawTier || 'ADMIN';
+  } else if (orgTypeStr === 'CHARTERER' || effectiveRole === 'CHARTERER') {
+    // FAIL-CLOSED POLICY FOR CHARTERER:
+    // If plan_tier is NULL or anything other than 'CHARTERER_PRO', treat ALWAYS as 'CHARTERER_60',
+    // regardless of whether subscription_status is 'TRIAL' or 'ACTIVE'.
+    resolvedPlanTier = rawTier === 'CHARTERER_PRO' ? 'CHARTERER_PRO' : 'CHARTERER_60';
+  } else if (orgTypeStr === 'OWNER' || effectiveRole === 'OWNER') {
+    resolvedPlanTier = rawTier || 'OWNER';
+  } else if (orgTypeStr === 'BROKER' || effectiveRole === 'BROKER') {
+    resolvedPlanTier = rawTier || 'BROKER';
+  } else if (orgTypeStr === 'AGENT' || orgTypeStr === 'PORT_AGENT' || effectiveRole === 'AGENT') {
+    resolvedPlanTier = rawTier || 'AGENT';
+  } else {
+    resolvedPlanTier = rawTier || 'CHARTERER_60';
+  }
+
   return {
     userId: row.user_id,
     organizationId: row.organization_id,
@@ -528,6 +563,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
     subscriptionStatus: isDbAdmin ? 'ACTIVE' : row.subscription_status,
     trialEndsAt: row.trial_ends_at ? new Date(row.trial_ends_at).toISOString() : null,
     vettingStatus: isDbAdmin ? 'VERIFIED' : row.vetting_status,
+    planTier: resolvedPlanTier,
     taxIdVat: row.tax_id_vat || null,
     fiscalAddress: row.fiscal_address || null,
     contactEmail: row.contact_email || null,
