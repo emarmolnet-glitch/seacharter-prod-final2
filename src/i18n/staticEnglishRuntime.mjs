@@ -3421,18 +3421,23 @@ const NON_TRANSLATABLE_TAGS = new Set([
   'SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE'
 ]);
 
-function isNonTranslatableElement(el) {
+export function isNonTranslatableElement(el) {
   if (!el || !el.tagName) return true;
   const tag = el.tagName.toUpperCase();
   if (NON_TRANSLATABLE_TAGS.has(tag)) return true;
   if (el.getAttribute) {
     if (el.getAttribute('data-no-static-i18n') === 'true') return true;
     if (el.getAttribute('data-i18n-ignore') === 'true' || el.hasAttribute('data-i18n-ignore')) return true;
-    if (el.getAttribute('translate') === 'no') return true;
+    if (el.getAttribute('translate') === 'no' && tag !== 'HTML' && tag !== 'BODY') return true;
   }
-  if (el.classList && el.classList.contains('notranslate')) return true;
+  if (el.classList && el.classList.contains('notranslate') && tag !== 'HTML' && tag !== 'BODY') return true;
   if (typeof el.closest === 'function') {
-    if (el.closest('[data-no-static-i18n="true"], [data-i18n-ignore], [translate="no"], .notranslate')) return true;
+    if (el.closest('[data-no-static-i18n="true"], [data-i18n-ignore]')) return true;
+    const noTransMatch = el.closest('[translate="no"], .notranslate');
+    if (noTransMatch) {
+      const matchTag = String(noTransMatch.tagName || '').toUpperCase();
+      if (matchTag !== 'HTML' && matchTag !== 'BODY') return true;
+    }
   }
   return false;
 }
@@ -3796,6 +3801,7 @@ if (typeof window !== 'undefined') {
   window.restoreSpanishDom = restoreSpanishDom;
   window.startStaticEnglishObserver = startStaticEnglishObserver;
   window.stopStaticEnglishObserver = stopStaticEnglishObserver;
+  window.isNonTranslatableElement = isNonTranslatableElement;
 
   // React to language switch
   window.addEventListener('language:change', (e) => {
@@ -3834,6 +3840,7 @@ if (typeof globalThis !== 'undefined') {
   globalThis.restoreSpanishDom = restoreSpanishDom;
   globalThis.startStaticEnglishObserver = startStaticEnglishObserver;
   globalThis.stopStaticEnglishObserver = stopStaticEnglishObserver;
+  globalThis.isNonTranslatableElement = isNonTranslatableElement;
 }
 
 export default {
@@ -3842,6 +3849,7 @@ export default {
   restoreSpanishDom,
   startStaticEnglishObserver,
   stopStaticEnglishObserver,
+  isNonTranslatableElement,
   origTextByNode,
   lastTranslatedByNode,
   SUPPLEMENTAL_DICT,

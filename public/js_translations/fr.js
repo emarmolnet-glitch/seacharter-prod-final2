@@ -2053,7 +2053,19 @@
   "Nueva PDA recibida": "Nouvelle PDA reçue",
   "Solicitud a agente manual": "Demande à agent manuel",
   "Ver / Descargar PDF": "Voir / Télécharger PDF",
-  "Consumo estándar de MGO únicamente para el uso de motores auxiliares (generadores/calderas) durante la estancia en puerto.": "Consommation standard de MGO uniquement pour les moteurs auxiliaires (générateurs/chaudières) durant l'escale au port."
+  "Consumo estándar de MGO únicamente para el uso de motores auxiliares (generadores/calderas) durante la estancia en puerto.": "Consommation standard de MGO uniquement pour les moteurs auxiliaires (générateurs/chaudières) durant l'escale au port.",
+  "Asistente IA MADRE (Exclusivo Plan Cargador PRO)": "Assistant IA MADRE (Exclusif Affréteur PRO)",
+  "Directo": "Direct",
+  "Documento Contractual (Solo Lectura · Sin datos sensibles)": "Document Contractuel (Lecture Seule · Confidentiel)",
+  "En Verificación": "En Cours de Vérification",
+  "FIXED · C/P Definitiva": "FIXED · C/P Définitive",
+  "Ocultar Documento ▲": "Masquer le Document ▲",
+  "Recap Aceptado": "Recap Accepté",
+  "Recap Pendiente": "Recap En Attente",
+  "Ver Charter Party / Recap": "Voir Charter Party / Recap",
+  "Cargador PRO (350€)": "Affréteur PRO (350 €)",
+  "Nivel 2": "Niveau 2",
+  "Nivel 1": "Niveau 1"
 };
 
   if (typeof window !== 'undefined') {

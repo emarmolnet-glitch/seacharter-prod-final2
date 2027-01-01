@@ -133,7 +133,13 @@ function shouldSkipNode(node) {
   const parent = node.nodeType === 3 ? node.parentElement : node;
   if (!parent) return true;
   if (EXCLUDED_TAGS.has(parent.tagName)) return true;
-  if (typeof parent.closest === 'function' && parent.closest('.notranslate, [translate="no"]')) return true;
+  if (typeof parent.closest === 'function') {
+    const noTransMatch = parent.closest('.notranslate, [translate="no"]');
+    if (noTransMatch) {
+      const matchTag = String(noTransMatch.tagName || '').toUpperCase();
+      if (matchTag !== 'HTML' && matchTag !== 'BODY') return true;
+    }
+  }
   return false;
 }
 

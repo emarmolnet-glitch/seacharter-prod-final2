@@ -236,9 +236,9 @@ test('5. React commercial portals use static dictionary in English and preserve 
   assert.equal(tPortal('Broker con Mandato', 'en'), 'Mandated Broker');
   assert.equal(tPortal('Bloqueados (3)', 'en'), 'Blocked (3)');
 
-  // B. tPortal returns base Spanish when lang is 'es' or secondary language
+  // B. tPortal returns base Spanish when lang is 'es' or secondary language (or French when lang is 'fr')
   assert.equal(tPortal('Portal del Armador', 'es'), 'Portal del Armador');
-  assert.equal(tPortal('Portal del Armador', 'fr'), 'Portal del Armador');
+  assert.equal(tPortal('Portal del Armador', 'fr'), 'Portail Armateur');
   assert.equal(tPortal('Portal del Armador', 'de'), 'Portal del Armador');
   assert.equal(tPortal('Carga Activa Verificada', 'pt'), 'Carga Activa Verificada');
 
@@ -362,17 +362,17 @@ test('8. applyStaticEnglishToDom uses WeakMap per text node and avoids duplicati
 });
 
 // ---------------------------------------------------------------------------
-// 9. applyStaticEnglishToDom translates .notranslate / translate="no" tags & preserves option.value
+// 9. applyStaticEnglishToDom translates elements and preserves option.value
 // ---------------------------------------------------------------------------
-test('9. applyStaticEnglishToDom translates tags with .notranslate / translate="no" and preserves option.value', () => {
+test('9. applyStaticEnglishToDom translates elements and preserves option.value', () => {
   const mockTextNode1 = { nodeType: 3, nodeValue: 'Puerto de Carga (POL)' };
   const mockLabel = {
     nodeType: 1,
     tagName: 'LABEL',
-    className: 'notranslate',
-    classList: { contains: (c) => c === 'notranslate' },
-    hasAttribute: (a) => a === 'class' || a === 'translate',
-    getAttribute: (a) => a === 'translate' ? 'no' : (a === 'class' ? 'notranslate' : null),
+    className: '',
+    classList: { contains: () => false },
+    hasAttribute: () => false,
+    getAttribute: () => null,
     setAttribute: () => {},
     childNodes: [mockTextNode1]
   };
@@ -839,6 +839,76 @@ test('17. DSS, 360° Diagnostics and Hija 16 translations and dynamic patterns t
   for (const esStr of spanishChecks) {
     assert.equal(tr(esStr, 'es'), esStr, `Spanish mode must preserve "${esStr}" intact`);
   }
+});
+
+// ---------------------------------------------------------------------------
+// 18. Regression: <html class="notranslate" translate="no"> leaves body children translatable while internal .notranslate elements stay protected
+// ---------------------------------------------------------------------------
+test('18. Regression: <html class="notranslate" translate="no"> leaves body children translatable while internal .notranslate elements stay protected', async () => {
+  const { isNonTranslatableElement } = await import('../src/i18n/staticEnglishRuntime.mjs');
+
+  const html = {
+    tagName: 'HTML',
+    getAttribute: (a) => (a === 'translate' ? 'no' : null),
+    hasAttribute: (a) => a === 'translate',
+    classList: { contains: (c) => c === 'notranslate' },
+    parentElement: null,
+  };
+
+  const body = {
+    tagName: 'BODY',
+    getAttribute: () => null,
+    hasAttribute: () => false,
+    classList: { contains: () => false },
+    parentElement: html,
+  };
+
+  const normalChild = {
+    tagName: 'DIV',
+    getAttribute: () => null,
+    hasAttribute: () => false,
+    classList: { contains: () => false },
+    parentElement: body,
+  };
+
+  const genconDiv = {
+    tagName: 'DIV',
+    className: 'notranslate',
+    getAttribute: (a) => (a === 'translate' ? 'no' : null),
+    hasAttribute: (a) => a === 'translate',
+    classList: { contains: (c) => c === 'notranslate' },
+    parentElement: body,
+  };
+
+  const genconChild = {
+    tagName: 'SPAN',
+    getAttribute: () => null,
+    hasAttribute: () => false,
+    classList: { contains: () => false },
+    parentElement: genconDiv,
+  };
+
+  function closest(el, selector) {
+    let cur = el;
+    while (cur) {
+      if (selector.includes('.notranslate') && cur.classList?.contains('notranslate')) return cur;
+      if (selector.includes('translate="no"') && cur.getAttribute?.('translate') === 'no') return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  normalChild.closest = (s) => closest(normalChild, s);
+  genconDiv.closest = (s) => closest(genconDiv, s);
+  genconChild.closest = (s) => closest(genconChild, s);
+  body.closest = (s) => closest(body, s);
+  html.closest = (s) => closest(html, s);
+
+  assert.equal(isNonTranslatableElement(html), false, 'HTML root must not be marked non-translatable');
+  assert.equal(isNonTranslatableElement(body), false, 'BODY root must not be marked non-translatable');
+  assert.equal(isNonTranslatableElement(normalChild), false, 'Normal child within body must be translatable');
+  assert.equal(isNonTranslatableElement(genconDiv), true, 'Internal .notranslate element must be protected');
+  assert.equal(isNonTranslatableElement(genconChild), true, 'Descendant of internal .notranslate element must be protected');
 });
 
 
