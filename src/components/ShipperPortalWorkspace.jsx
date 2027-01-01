@@ -1201,7 +1201,23 @@ export default function ShipperPortalWorkspace() {
           setAvailableOrgs(profData.availableChartererOrgs);
         }
         const pTier = profData.organization?.planTier || profData.organization?.plan_tier || profData.company?.planTier || profData.company?.plan_tier;
-        if (typeof window !== 'undefined' && typeof window.syncChartererPlanState === 'function') {
+        const activeUserRole = String(profData?.user?.role || (typeof window !== 'undefined' && window.currentUser?.role) || '').toUpperCase();
+        const activeUserEmail = String(profData?.user?.email || (typeof window !== 'undefined' && window.currentUser?.email) || '').toLowerCase();
+        const isChartererAccount = activeUserRole === 'CHARTERER' || String(profData?.organization?.orgType || '').toUpperCase() === 'CHARTERER';
+        const isRealSuperOrBroker = !isChartererAccount && (function() {
+          try {
+            if (typeof window === 'undefined') return false;
+            if (typeof window.isRealSuperAdmin === 'function' && window.isRealSuperAdmin()) return true;
+            if (activeUserRole === 'SUPER_ADMIN' || activeUserRole === 'BROKER') return true;
+            if (activeUserEmail === 'chartering@chartercorepro.com') return true;
+            const uRole = String(sessionStorage.getItem('seacharter_user_role') || '').toUpperCase();
+            if (uRole === 'SUPER_ADMIN' || uRole === 'BROKER') return true;
+            const aRole = String(sessionStorage.getItem('seacharter_account_role') || '').toLowerCase();
+            if (aRole === 'super_admin' || aRole === 'broker') return true;
+          } catch (_) {}
+          return false;
+        })();
+        if (!isRealSuperOrBroker && typeof window !== 'undefined' && typeof window.syncChartererPlanState === 'function') {
           window.syncChartererPlanState(pTier, 'CHARTERER', 'CHARTERER');
         }
         setAuthRequired(false);
@@ -1545,7 +1561,23 @@ export default function ShipperPortalWorkspace() {
       if (res?.success) {
         setProfile(res);
         const pTier = res.organization?.planTier || res.organization?.plan_tier || res.company?.planTier || res.company?.plan_tier;
-        if (typeof window !== 'undefined' && typeof window.syncChartererPlanState === 'function') {
+        const activeUserRole = String(res?.user?.role || (typeof window !== 'undefined' && window.currentUser?.role) || '').toUpperCase();
+        const activeUserEmail = String(res?.user?.email || (typeof window !== 'undefined' && window.currentUser?.email) || '').toLowerCase();
+        const isChartererAccount = activeUserRole === 'CHARTERER' || String(res?.organization?.orgType || '').toUpperCase() === 'CHARTERER';
+        const isRealSuperOrBroker = !isChartererAccount && (function() {
+          try {
+            if (typeof window === 'undefined') return false;
+            if (typeof window.isRealSuperAdmin === 'function' && window.isRealSuperAdmin()) return true;
+            if (activeUserRole === 'SUPER_ADMIN' || activeUserRole === 'BROKER') return true;
+            if (activeUserEmail === 'chartering@chartercorepro.com') return true;
+            const uRole = String(sessionStorage.getItem('seacharter_user_role') || '').toUpperCase();
+            if (uRole === 'SUPER_ADMIN' || uRole === 'BROKER') return true;
+            const aRole = String(sessionStorage.getItem('seacharter_account_role') || '').toLowerCase();
+            if (aRole === 'super_admin' || aRole === 'broker') return true;
+          } catch (_) {}
+          return false;
+        })();
+        if (!isRealSuperOrBroker && typeof window !== 'undefined' && typeof window.syncChartererPlanState === 'function') {
           window.syncChartererPlanState(pTier, 'CHARTERER', 'CHARTERER');
         }
         const noticeMsg = res.synced
@@ -2574,15 +2606,16 @@ Departamento de Fletamentos
     kycStatus: typeof sessionStorage !== 'undefined' && sessionStorage.getItem('seacharter_kyc_status') ? sessionStorage.getItem('seacharter_kyc_status') : (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_kyc_status') ? localStorage.getItem('seacharter_kyc_status') : ''),
   };
   const capabilities = profile?.capabilities || {};
+  const profilePlanTier = String(profile?.organization?.planTier || profile?.organization?.plan_tier || profile?.company?.planTier || profile?.company?.plan_tier || '').toUpperCase();
   const isChartererPro = !isMode60 && (
+    profilePlanTier === 'CHARTERER_PRO' ||
     capabilities.planCode === 'CHARTERER_PRO' ||
     capabilities.planCode === 'CHARTERER_ENTERPRISE' ||
-    Boolean(capabilities.canAccessCalculator) ||
-    Boolean(capabilities.canAccessDataBridge) ||
+    (Boolean(capabilities.canAccessCalculator) && Boolean(capabilities.canAccessDataBridge)) ||
     (typeof window !== 'undefined' && (
-      window.__seacharter_plan_tier === 'CHARTERER_PRO' ||
-      (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('seacharter_plan_tier') === 'CHARTERER_PRO') ||
-      (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_plan_tier') === 'CHARTERER_PRO')
+      window.__seacharter_plan_tier === 'CHARTERER_PRO' &&
+      typeof sessionStorage !== 'undefined' &&
+      sessionStorage.getItem('seacharter_plan_tier') === 'CHARTERER_PRO'
     ))
   );
 

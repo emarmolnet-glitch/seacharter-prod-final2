@@ -1497,9 +1497,30 @@
             pointer-events: none !important;
         }
 
+        /* Píldora 🔒 PRO de MADRE: oculta por defecto, visible EXCLUSIVAMENTE cuando body.mode-charterer-60 esté activo y rol no sea BROKER, OWNER, CHARTERER_PRO ni SUPER_ADMIN */
+        #madre-topbar-lock-badge,
+        .madre-lock-indicator {
+            display: none !important;
+        }
+
         body.mode-charterer-60 #madre-topbar-lock-badge,
         .mode-charterer-60 #madre-topbar-button #madre-topbar-lock-badge {
             display: inline-flex !important;
+        }
+
+        body.is-superadmin #madre-topbar-lock-badge,
+        body.is-superadmin .madre-lock-indicator,
+        body.mode-charterer-pro #madre-topbar-lock-badge,
+        body.mode-charterer-pro .madre-lock-indicator,
+        body[data-account-role="broker"] #madre-topbar-lock-badge,
+        body[data-account-role="broker"] .madre-lock-indicator,
+        body[data-account-role="owner"] #madre-topbar-lock-badge,
+        body[data-account-role="owner"] .madre-lock-indicator,
+        body[data-account-role="super_admin"] #madre-topbar-lock-badge,
+        body[data-account-role="super_admin"] .madre-lock-indicator,
+        body[data-plan-tier="CHARTERER_PRO"] #madre-topbar-lock-badge,
+        body[data-plan-tier="CHARTERER_PRO"] .madre-lock-indicator {
+            display: none !important;
         }
 
         body.mode-charterer-60 #madre-topbar-glow {
@@ -6997,6 +7018,27 @@
         /* Alta especificidad para tema claro y tema oscuro          */
         /* ========================================================= */
         #global-view-mode-switch,
+        #superadmin-role-switcher {
+            display: none !important;
+        }
+
+        body.is-superadmin #global-view-mode-switch {
+            display: inline-flex !important;
+        }
+
+        body.is-superadmin #superadmin-role-switcher:not(.hidden) {
+            display: block !important;
+        }
+
+        /* Ocultar accesos a Portal Armador y Portal Cargador fuera de SUPER_ADMIN */
+        body:not(.is-superadmin) #tab-btn-owner,
+        body:not(.is-superadmin) #tab-btn-shipper,
+        body:not(.is-superadmin) #mobile-tab-btn-owner,
+        body:not(.is-superadmin) #mobile-tab-btn-shipper {
+            display: none !important;
+        }
+
+        #global-view-mode-switch,
         .theme-light #global-view-mode-switch,
         body.theme-light #global-view-mode-switch {
             background-color: rgba(255, 255, 255, 0.08) !important;
@@ -12082,7 +12124,7 @@
               class="madre-topbar-img w-10 h-10 rounded-full relative z-10 object-contain transition-all duration-300 grayscale opacity-70 scale-100 hover:grayscale-0 hover:opacity-100 hover:scale-110"
             />
             <span class="sr-only">MADRE</span>
-            <span id="madre-topbar-lock-badge" class="madre-lock-indicator absolute -top-1 -right-1 z-20 items-center justify-center bg-amber-500 text-slate-950 text-[9px] font-black px-1 py-0.2 rounded-full border border-amber-300 shadow-sm pointer-events-none select-none" style="display: none;">🔒 PRO</span>
+            <span id="madre-topbar-lock-badge" class="madre-lock-indicator absolute -top-1 -right-1 z-20 items-center justify-center bg-amber-500 text-slate-950 text-[9px] font-black px-1 py-0.2 rounded-full border border-amber-300 shadow-sm pointer-events-none select-none" style="display: none !important;">🔒 PRO</span>
           </button>
             <!-- Script de Gobernanza de Renderizado de Cabecera -->
             <script>
@@ -13941,6 +13983,9 @@
 
                         // 2. Limpiar sesión y almacenamiento
                         window.currentUser = null;
+                        if (typeof window.purgeNonSuperAdminSessionResidues === 'function') {
+                            window.purgeNonSuperAdminSessionResidues();
+                        }
                         const keysToRemove = [
                             'seacharter_user_id',
                             'seacharter_user_role',
@@ -14054,8 +14099,24 @@
                                     localStorage.removeItem(k);
                                 }
                                 document.body?.classList?.remove('mode-charterer-60');
+                                document.body?.classList?.add('is-superadmin');
                             } catch (_) {}
+                        } else {
+                            if (typeof window.purgeNonSuperAdminSessionResidues === 'function') {
+                                window.purgeNonSuperAdminSessionResidues();
+                            }
+                            document.body?.classList?.remove('is-superadmin');
+                            if (effectiveRole === 'BROKER' || effectiveRole === 'OWNER') {
+                                document.body?.classList?.remove('mode-charterer-60');
+                            }
                         }
+
+                        const planTier = String(data.organization?.planTier || data.organization?.plan_tier || data.session?.planTier || data.session?.plan_tier || '').toUpperCase();
+                        const effectivePlanTier = isSuperAdmin
+                            ? 'SUPER_ADMIN'
+                            : (effectiveRole === 'CHARTERER'
+                                ? (planTier === 'CHARTERER_PRO' ? 'CHARTERER_PRO' : 'CHARTERER_60')
+                                : planTier);
 
                         const storageEntries = {
                             seacharter_user_id: userId,
@@ -14067,22 +14128,44 @@
                             seacharter_email: userEmail,
                             seacharter_authenticated: 'true',
                             seacharter_owner_token: userId,
-                            seacharter_access_mode: isSuperAdmin ? 'FULL' : effectiveRole,
+                            seacharter_access_mode: isSuperAdmin ? 'FULL' : (effectiveRole === 'CHARTERER' && effectivePlanTier !== 'CHARTERER_PRO' ? 'CHARTERER_60' : effectiveRole),
                             seacharter_subscription_status: effectiveSubStatus,
+                            seacharter_plan_tier: effectivePlanTier,
+                            seacharter_charterer_plan: effectivePlanTier === 'CHARTERER_PRO' ? 'PRO' : (effectiveRole === 'CHARTERER' ? 'BASIC' : '')
                         };
 
                         for (const [k, v] of Object.entries(storageEntries)) {
-                            if (v) {
+                            if (v != null && v !== '') {
                                 try { sessionStorage.setItem(k, String(v)); } catch (_) {}
                                 try { localStorage.setItem(k, String(v)); } catch (_) {}
                             }
                         }
+
+                        window.__seacharter_plan_tier = effectivePlanTier;
+                        window.__seacharter_charterer_plan = effectivePlanTier === 'CHARTERER_PRO' ? 'PRO' : (effectiveRole === 'CHARTERER' ? 'BASIC' : '');
 
                         if (!isSuperAdmin) {
                             try { sessionStorage.removeItem('seacharter_is_superadmin'); } catch (_) {}
                             try { sessionStorage.removeItem('seacharter_superadmin_privileged'); } catch (_) {}
                             try { localStorage.removeItem('seacharter_is_superadmin'); } catch (_) {}
                             try { localStorage.removeItem('seacharter_superadmin_privileged'); } catch (_) {}
+                            if (typeof window.purgeNonSuperAdminSessionResidues === 'function') {
+                                window.purgeNonSuperAdminSessionResidues();
+                            }
+                            // Re-escribir de forma limpia los valores del nuevo usuario no-superadmin
+                            try {
+                                sessionStorage.setItem('seacharter_user_role', effectiveRole);
+                                localStorage.setItem('seacharter_user_role', effectiveRole);
+                                sessionStorage.setItem('seacharter_account_role', effectiveRole.toLowerCase());
+                                localStorage.setItem('seacharter_account_role', effectiveRole.toLowerCase());
+                                sessionStorage.setItem('seacharter_user_email', userEmail);
+                                localStorage.setItem('seacharter_user_email', userEmail);
+                                if (effectivePlanTier) {
+                                    sessionStorage.setItem('seacharter_plan_tier', effectivePlanTier);
+                                    localStorage.setItem('seacharter_plan_tier', effectivePlanTier);
+                                    window.__seacharter_plan_tier = effectivePlanTier;
+                                }
+                            } catch (_) {}
                         } else {
                             try { sessionStorage.setItem('seacharter_is_superadmin', 'true'); } catch (_) {}
                             try { sessionStorage.setItem('seacharter_superadmin_privileged', 'true'); } catch (_) {}
@@ -14093,16 +14176,9 @@
                             }
                         }
 
-                        const planTier = String(data.organization?.planTier || data.organization?.plan_tier || data.session?.planTier || data.session?.plan_tier || '').toUpperCase();
-                        if (planTier) {
-                            try { sessionStorage.setItem('seacharter_plan_tier', planTier); } catch (_) {}
-                            try { localStorage.setItem('seacharter_plan_tier', planTier); } catch (_) {}
-                            window.__seacharter_plan_tier = planTier;
-                        }
-
                         if (!isSuperAdmin && effectiveRole === 'CHARTERER') {
                             if (typeof window.syncChartererPlanState === 'function') {
-                                window.syncChartererPlanState(planTier, effectiveRole, data.organization?.orgType || data.organization?.org_type);
+                                window.syncChartererPlanState(effectivePlanTier, effectiveRole, data.organization?.orgType || data.organization?.org_type || 'CHARTERER');
                             }
                         } else {
                             const subStatus = data.organization?.subscription_status || data.organization?.subscriptionStatus || '';
@@ -37748,11 +37824,119 @@ function createRouteAnchorElement(type) {
             }
         };
 
+        function purgeNonSuperAdminSessionResidues() {
+            try {
+                sessionStorage.removeItem('seacharter_is_superadmin');
+                sessionStorage.removeItem('seacharter_superadmin_privileged');
+                sessionStorage.removeItem('seacharter_superadmin_explicit_plan60');
+                sessionStorage.removeItem('seacharter_view_mode');
+                sessionStorage.removeItem('seacharter_plan_tier');
+                sessionStorage.removeItem('seacharter_charterer_plan');
+                localStorage.removeItem('seacharter_is_superadmin');
+                localStorage.removeItem('seacharter_superadmin_privileged');
+                localStorage.removeItem('seacharter_superadmin_explicit_plan60');
+                localStorage.removeItem('seacharter_view_mode');
+                localStorage.removeItem('seacharter_plan_tier');
+                localStorage.removeItem('seacharter_charterer_plan');
+                if (typeof window !== 'undefined') {
+                    window.__seacharter_plan_tier = null;
+                    window.__seacharter_charterer_plan = null;
+                }
+                if (typeof document !== 'undefined' && document.body) {
+                    document.body.classList.remove('is-superadmin', 'mode-charterer-pro');
+                }
+            } catch (_) {}
+        }
+        if (typeof window !== 'undefined') {
+            window.purgeNonSuperAdminSessionResidues = purgeNonSuperAdminSessionResidues;
+        }
+
+        function isRealSuperAdmin() {
+            try {
+                // 1. Si el usuario actualmente autenticado tiene un rol explícito distinto de SUPER_ADMIN
+                // (CHARTERER, OWNER, BROKER) o un email distinto de chartering@chartercorepro.com,
+                // DEBE devolver false inmediatamente sin hacer fallback a residuos de localStorage.
+                const activeRole = String(
+                    (typeof window !== 'undefined' && window.currentUser?.role) ||
+                    (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('seacharter_user_role')) ||
+                    ''
+                ).trim().toUpperCase();
+
+                const activeEmail = String(
+                    (typeof window !== 'undefined' && window.currentUser?.email) ||
+                    (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('seacharter_user_email') || sessionStorage.getItem('seacharter_email'))) ||
+                    ''
+                ).trim().toLowerCase();
+
+                const activeAccountRole = String(
+                    (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('seacharter_account_role')) ||
+                    ''
+                ).trim().toLowerCase();
+
+                if (activeRole && activeRole !== 'SUPER_ADMIN' && activeRole !== 'ADMIN') {
+                    if (activeEmail !== 'chartering@chartercorepro.com') {
+                        return false;
+                    }
+                }
+
+                if (activeAccountRole && ['charterer', 'owner', 'broker'].includes(activeAccountRole) && activeRole !== 'SUPER_ADMIN') {
+                    if (activeEmail !== 'chartering@chartercorepro.com') {
+                        return false;
+                    }
+                }
+
+                if (activeEmail && activeEmail !== 'chartering@chartercorepro.com' && activeRole !== 'SUPER_ADMIN') {
+                    return false;
+                }
+
+                // 2. Comprobación directa de credenciales activas SuperAdmin en sessionStorage o window.currentUser
+                if (activeRole === 'SUPER_ADMIN' || activeRole === 'ADMIN' || activeEmail === 'chartering@chartercorepro.com') {
+                    return true;
+                }
+
+                if (typeof sessionStorage !== 'undefined') {
+                    if (sessionStorage.getItem('seacharter_is_superadmin') === 'true' ||
+                        sessionStorage.getItem('seacharter_superadmin_privileged') === 'true' ||
+                        activeAccountRole === 'super_admin') {
+                        return true;
+                    }
+                }
+
+                // 3. Sólo en ausencia de usuario y sesión activa en sessionStorage se evalúa localStorage
+                if (!activeRole && !activeEmail) {
+                    if (typeof localStorage !== 'undefined') {
+                        const localRole = String(localStorage.getItem('seacharter_user_role') || '').trim().toUpperCase();
+                        const localEmail = String(localStorage.getItem('seacharter_user_email') || '').trim().toLowerCase();
+                        if (localRole && localRole !== 'SUPER_ADMIN' && localRole !== 'ADMIN' && localEmail !== 'chartering@chartercorepro.com') {
+                            return false;
+                        }
+                        if (localStorage.getItem('seacharter_is_superadmin') === 'true' ||
+                            localStorage.getItem('seacharter_superadmin_privileged') === 'true' ||
+                            localRole === 'SUPER_ADMIN' ||
+                            localEmail === 'chartering@chartercorepro.com') {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            } catch (_) {
+                return false;
+            }
+        }
+        if (typeof window !== 'undefined') {
+            window.isRealSuperAdmin = isRealSuperAdmin;
+        }
+
         function isSuperUserActive() {
             try {
                 if (typeof window !== 'undefined' && typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
                     return false;
                 }
+                if (isRealSuperAdmin()) {
+                    return true;
+                }
+
                 const storedRole = (typeof window !== 'undefined' && typeof window.getAccountRoleLock === 'function')
                     ? window.getAccountRoleLock()
                     : ((typeof sessionStorage !== 'undefined' && sessionStorage.getItem('seacharter_account_role')) || (typeof localStorage !== 'undefined' && localStorage.getItem('seacharter_account_role')) || '');
@@ -38935,49 +39119,51 @@ function createRouteAnchorElement(type) {
                     accordion.appendChild(grid);
                     tabs.appendChild(accordion);
 
-                    // Separador visual entre Módulos Core y Portales
-                    const separator = document.createElement('div');
-                    separator.className = 'w-full h-px bg-slate-200 my-1 shrink-0';
-                    separator.setAttribute('aria-hidden', 'true');
-                    tabs.appendChild(separator);
+                    if (isSuperUser) {
+                        // Separador visual entre Módulos Core y Portales (exclusivo Super Admin)
+                        const separator = document.createElement('div');
+                        separator.className = 'w-full h-px bg-slate-200 my-1 shrink-0';
+                        separator.setAttribute('aria-hidden', 'true');
+                        tabs.appendChild(separator);
 
-                    // PORTAL ARMADOR (ROLE: OWNER)
-                    const ownerBtn = document.createElement('button');
-                    ownerBtn.type = 'button';
-                    ownerBtn.id = 'tab-btn-owner';
-                    ownerBtn.dataset.moduleId = 'OWNER';
-                    ownerBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
-                    const ownerLabel = getLocalizedModuleLabel('PORTAL ARMADOR');
-                    ownerBtn.setAttribute('title', ownerLabel);
-                    ownerBtn.setAttribute('aria-label', ownerLabel);
-                    const ownerIcon = MODULE_ICONS['owner'] || '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"></circle><line x1="12" y1="22" x2="12" y2="8"></line><path d="M5 12H2a10 10 0 0 0 20 0h-3"></path></svg>';
-                    ownerBtn.innerHTML = `
-                        <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${ownerIcon}</div>
-                        <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate flex-1"><span>${ownerLabel}</span></span>
-                    `;
-                    ownerBtn.addEventListener('click', () => {
-                        switchTab('OWNER');
-                    });
-                    tabs.appendChild(ownerBtn);
+                        // PORTAL ARMADOR (ROLE: OWNER)
+                        const ownerBtn = document.createElement('button');
+                        ownerBtn.type = 'button';
+                        ownerBtn.id = 'tab-btn-owner';
+                        ownerBtn.dataset.moduleId = 'OWNER';
+                        ownerBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
+                        const ownerLabel = getLocalizedModuleLabel('PORTAL ARMADOR');
+                        ownerBtn.setAttribute('title', ownerLabel);
+                        ownerBtn.setAttribute('aria-label', ownerLabel);
+                        const ownerIcon = MODULE_ICONS['owner'] || '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="3"></circle><line x1="12" y1="22" x2="12" y2="8"></line><path d="M5 12H2a10 10 0 0 0 20 0h-3"></path></svg>';
+                        ownerBtn.innerHTML = `
+                            <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${ownerIcon}</div>
+                            <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate flex-1"><span>${ownerLabel}</span></span>
+                        `;
+                        ownerBtn.addEventListener('click', () => {
+                            switchTab('OWNER');
+                        });
+                        tabs.appendChild(ownerBtn);
 
-                    // PORTAL CARGADOR (ROLE: SHIPPER / CHARTERER)
-                    const shipperBtn = document.createElement('button');
-                    shipperBtn.type = 'button';
-                    shipperBtn.id = 'tab-btn-shipper';
-                    shipperBtn.dataset.moduleId = 'SHIPPER';
-                    shipperBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
-                    const shipperLabel = getLocalizedModuleLabel('PORTAL CARGADOR');
-                    shipperBtn.setAttribute('title', shipperLabel);
-                    shipperBtn.setAttribute('aria-label', shipperLabel);
-                    const shipperIcon = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path><path d="m3.3 7 8.7 5 8.7-5"></path><path d="M12 22V12"></path></svg>';
-                    shipperBtn.innerHTML = `
-                        <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${shipperIcon}</div>
-                        <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate flex-1"><span>${shipperLabel}</span></span>
-                    `;
-                    shipperBtn.addEventListener('click', () => {
-                        switchTab('SHIPPER');
-                    });
-                    tabs.appendChild(shipperBtn);
+                        // PORTAL CARGADOR (ROLE: SHIPPER / CHARTERER)
+                        const shipperBtn = document.createElement('button');
+                        shipperBtn.type = 'button';
+                        shipperBtn.id = 'tab-btn-shipper';
+                        shipperBtn.dataset.moduleId = 'SHIPPER';
+                        shipperBtn.className = 'tab-btn sidebar-nav-item flex items-center h-10 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors p-2 cursor-pointer w-full text-left';
+                        const shipperLabel = getLocalizedModuleLabel('PORTAL CARGADOR');
+                        shipperBtn.setAttribute('title', shipperLabel);
+                        shipperBtn.setAttribute('aria-label', shipperLabel);
+                        const shipperIcon = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path><path d="m3.3 7 8.7 5 8.7-5"></path><path d="M12 22V12"></path></svg>';
+                        shipperBtn.innerHTML = `
+                            <div class="sidebar-icon flex items-center justify-center w-6 h-6 shrink-0">${shipperIcon}</div>
+                            <span class="sidebar-text ${isSidebarExpanded ? 'inline-block' : 'hidden'} ml-2 text-xs font-semibold truncate flex-1"><span>${shipperLabel}</span></span>
+                        `;
+                        shipperBtn.addEventListener('click', () => {
+                            switchTab('SHIPPER');
+                        });
+                        tabs.appendChild(shipperBtn);
+                    }
 
                     // MESA BROKER (ROLE: BROKER)
                     const brokerBtn = document.createElement('button');
@@ -39036,41 +39222,43 @@ function createRouteAnchorElement(type) {
                 mobileItem.appendChild(mobileBtn);
                 mobileMenu.appendChild(mobileItem);
 
-                // PORTAL ARMADOR (Mobile)
-                const mobileOwnerItem = document.createElement('li');
-                mobileOwnerItem.className = 'tools-dropdown-item';
-                const mobileOwnerBtn = document.createElement('button');
-                mobileOwnerBtn.type = 'button';
-                mobileOwnerBtn.id = 'mobile-tab-btn-owner';
-                mobileOwnerBtn.dataset.moduleId = 'OWNER';
-                mobileOwnerBtn.className = 'tools-dropdown-action flex items-center justify-between w-full';
-                mobileOwnerBtn.innerHTML = `
-                    <span>${getLocalizedModuleLabel('PORTAL ARMADOR')}</span>
-                `;
-                mobileOwnerBtn.addEventListener('click', () => {
-                    switchTab('OWNER');
-                    closeMobileModuleNav();
-                });
-                mobileOwnerItem.appendChild(mobileOwnerBtn);
-                mobileMenu.appendChild(mobileOwnerItem);
+                if (isSuperUser) {
+                    // PORTAL ARMADOR (Mobile - exclusivo Super Admin)
+                    const mobileOwnerItem = document.createElement('li');
+                    mobileOwnerItem.className = 'tools-dropdown-item';
+                    const mobileOwnerBtn = document.createElement('button');
+                    mobileOwnerBtn.type = 'button';
+                    mobileOwnerBtn.id = 'mobile-tab-btn-owner';
+                    mobileOwnerBtn.dataset.moduleId = 'OWNER';
+                    mobileOwnerBtn.className = 'tools-dropdown-action flex items-center justify-between w-full';
+                    mobileOwnerBtn.innerHTML = `
+                        <span>${getLocalizedModuleLabel('PORTAL ARMADOR')}</span>
+                    `;
+                    mobileOwnerBtn.addEventListener('click', () => {
+                        switchTab('OWNER');
+                        closeMobileModuleNav();
+                    });
+                    mobileOwnerItem.appendChild(mobileOwnerBtn);
+                    mobileMenu.appendChild(mobileOwnerItem);
 
-                // PORTAL CARGADOR (Mobile)
-                const mobileShipperItem = document.createElement('li');
-                mobileShipperItem.className = 'tools-dropdown-item';
-                const mobileShipperBtn = document.createElement('button');
-                mobileShipperBtn.type = 'button';
-                mobileShipperBtn.id = 'mobile-tab-btn-shipper';
-                mobileShipperBtn.dataset.moduleId = 'SHIPPER';
-                mobileShipperBtn.className = 'tools-dropdown-action flex items-center justify-between w-full';
-                mobileShipperBtn.innerHTML = `
-                    <span>📦 ${getLocalizedModuleLabel('PORTAL CARGADOR')}</span>
-                `;
-                mobileShipperBtn.addEventListener('click', () => {
-                    switchTab('SHIPPER');
-                    closeMobileModuleNav();
-                });
-                mobileShipperItem.appendChild(mobileShipperBtn);
-                mobileMenu.appendChild(mobileShipperItem);
+                    // PORTAL CARGADOR (Mobile - exclusivo Super Admin)
+                    const mobileShipperItem = document.createElement('li');
+                    mobileShipperItem.className = 'tools-dropdown-item';
+                    const mobileShipperBtn = document.createElement('button');
+                    mobileShipperBtn.type = 'button';
+                    mobileShipperBtn.id = 'mobile-tab-btn-shipper';
+                    mobileShipperBtn.dataset.moduleId = 'SHIPPER';
+                    mobileShipperBtn.className = 'tools-dropdown-action flex items-center justify-between w-full';
+                    mobileShipperBtn.innerHTML = `
+                        <span>📦 ${getLocalizedModuleLabel('PORTAL CARGADOR')}</span>
+                    `;
+                    mobileShipperBtn.addEventListener('click', () => {
+                        switchTab('SHIPPER');
+                        closeMobileModuleNav();
+                    });
+                    mobileShipperItem.appendChild(mobileShipperBtn);
+                    mobileMenu.appendChild(mobileShipperItem);
+                }
 
                 // MESA BROKER (Mobile)
                 const mobileBrokerItem = document.createElement('li');
@@ -39856,6 +40044,12 @@ function createRouteAnchorElement(type) {
                 const style = document.createElement('style');
                 style.id = 'superadmin-role-switcher-style';
                 style.textContent = `
+                    #superadmin-role-switcher {
+                        display: none !important;
+                    }
+                    body.is-superadmin #superadmin-role-switcher:not(.hidden) {
+                        display: block !important;
+                    }
                     #app-navigation-sidebar.is-compact #superadmin-role-switcher,
                     #app-navigation-sidebar:not(.is-expanded) #superadmin-role-switcher {
                         display: none !important;
@@ -39868,13 +40062,18 @@ function createRouteAnchorElement(type) {
 
             function isPrivilegedSession() {
                 try {
+                    if (typeof window.isRealSuperAdmin === 'function' && window.isRealSuperAdmin()) return true;
                     if (sessionStorage.getItem(PRIVILEGED_KEY) === 'true' || localStorage.getItem(PRIVILEGED_KEY) === 'true') return true;
                     if (sessionStorage.getItem('seacharter_is_superadmin') === 'true' || localStorage.getItem('seacharter_is_superadmin') === 'true') return true;
+                    if (document.body && document.body.classList.contains('is-superadmin')) return true;
+                    const uRole = (sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || '').toUpperCase();
+                    if (uRole === 'SUPER_ADMIN') return true;
                     const storedRole = sessionStorage.getItem(ROLE_LOCK_KEY);
                     if (storedRole === 'super_admin') return true;
                 } catch (_) {}
                 return false;
             }
+            window.isPrivilegedSession = isPrivilegedSession;
 
             window.isCharterer60Mode = function() {
                 try {
@@ -39882,23 +40081,30 @@ function createRouteAnchorElement(type) {
                     if (typeof window.hasActiveRealSession === 'function' && !window.hasActiveRealSession()) {
                         return false;
                     }
-                    const isSuper = (sessionStorage.getItem('seacharter_is_superadmin') === 'true' ||
-                                     localStorage.getItem('seacharter_is_superadmin') === 'true' ||
-                                     (sessionStorage.getItem('seacharter_user_role') || '').toUpperCase() === 'SUPER_ADMIN' ||
-                                     String(sessionStorage.getItem('seacharter_user_email') || '').toLowerCase() === 'chartering@chartercorepro.com');
+                    const isSuper = typeof window.isRealSuperAdmin === 'function'
+                        ? window.isRealSuperAdmin()
+                        : (function() {
+                            const curRole = (sessionStorage.getItem('seacharter_user_role') || '').toUpperCase();
+                            if (curRole && curRole !== 'SUPER_ADMIN') return false;
+                            const curEmail = (sessionStorage.getItem('seacharter_user_email') || '').toLowerCase();
+                            if (curEmail && curEmail !== 'chartering@chartercorepro.com') return false;
+                            return sessionStorage.getItem('seacharter_is_superadmin') === 'true' ||
+                                   curRole === 'SUPER_ADMIN' ||
+                                   curEmail === 'chartering@chartercorepro.com';
+                        })();
                     if (isSuper) {
                         return sessionStorage.getItem('seacharter_superadmin_explicit_plan60') === 'true';
                     }
 
-                    const accessMode = sessionStorage.getItem(STORAGE_KEY) || localStorage.getItem(STORAGE_KEY);
-                    const chartererPlan = String(window.__seacharter_charterer_plan || sessionStorage.getItem('seacharter_charterer_plan') || localStorage.getItem('seacharter_charterer_plan') || '').toUpperCase();
-                    const planTier = String(window.__seacharter_plan_tier || sessionStorage.getItem('seacharter_plan_tier') || localStorage.getItem('seacharter_plan_tier') || '').toUpperCase();
-                    const accountRole = (sessionStorage.getItem(ROLE_LOCK_KEY) || localStorage.getItem(ROLE_LOCK_KEY) || '').toLowerCase();
-                    const userRole = String(sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || '').toUpperCase();
-                    const orgType = String(sessionStorage.getItem('seacharter_org_type') || localStorage.getItem('seacharter_org_type') || '').toUpperCase();
+                    const accessMode = sessionStorage.getItem(STORAGE_KEY);
+                    const chartererPlan = String(window.__seacharter_charterer_plan || sessionStorage.getItem('seacharter_charterer_plan') || '').toUpperCase();
+                    const planTier = String(window.__seacharter_plan_tier || sessionStorage.getItem('seacharter_plan_tier') || '').toUpperCase();
+                    const accountRole = (sessionStorage.getItem(ROLE_LOCK_KEY) || '').toLowerCase();
+                    const userRole = String(sessionStorage.getItem('seacharter_user_role') || '').toUpperCase();
+                    const orgType = String(sessionStorage.getItem('seacharter_org_type') || '').toUpperCase();
 
                     // Si el rol activo explícito es owner, broker o super_admin, no es modo 60
-                    if (accountRole === 'owner' || accountRole === 'broker' || accountRole === 'super_admin') {
+                    if (accountRole === 'owner' || accountRole === 'broker' || accountRole === 'super_admin' || userRole === 'BROKER' || userRole === 'OWNER') {
                         return false;
                     }
 
@@ -39946,9 +40152,21 @@ function createRouteAnchorElement(type) {
                         sessionStorage.setItem(ROLE_LOCK_KEY, normalized);
                         if (normalized === 'super_admin') {
                             sessionStorage.setItem(PRIVILEGED_KEY, 'true');
+                            document.body?.classList?.add('is-superadmin');
+                            document.body?.classList?.remove('mode-charterer-60');
+                        } else {
+                            if (normalized === 'owner' || normalized === 'broker') {
+                                document.body?.classList?.remove('mode-charterer-60');
+                            }
+                            if (typeof window.isRealSuperAdmin === 'function' && window.isRealSuperAdmin()) {
+                                document.body?.classList?.add('is-superadmin');
+                            } else {
+                                document.body?.classList?.remove('is-superadmin');
+                            }
                         }
                     } else {
                         sessionStorage.setItem(ROLE_LOCK_KEY, 'broker');
+                        document.body?.classList?.remove('mode-charterer-60');
                     }
                 } catch (_) {}
                 if (typeof window.applyRoleAndPlanRestrictions === 'function') {
@@ -40475,6 +40693,60 @@ function createRouteAnchorElement(type) {
             window.applyRoleAndPlanRestrictions = function() {
                 const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
                 const accountRole = typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : 'broker';
+                const isSuper = (typeof window.isRealSuperAdmin === 'function')
+                    ? window.isRealSuperAdmin()
+                    : (typeof isPrivilegedSession === 'function' ? isPrivilegedSession() : false);
+                const planTier = String(
+                    window.__seacharter_plan_tier ||
+                    sessionStorage.getItem('seacharter_plan_tier') ||
+                    localStorage.getItem('seacharter_plan_tier') ||
+                    ''
+                ).trim().toUpperCase();
+
+                if (document.body) {
+                    if (isSuper) {
+                        document.body.classList.add('is-superadmin');
+                        document.body.classList.remove('mode-charterer-60');
+                    } else if (accountRole === 'broker' || accountRole === 'owner' || planTier === 'CHARTERER_PRO') {
+                        document.body.classList.remove('is-superadmin');
+                        document.body.classList.remove('mode-charterer-60');
+                    } else if (isMode60) {
+                        document.body.classList.remove('is-superadmin');
+                        document.body.classList.add('mode-charterer-60');
+                    } else {
+                        document.body.classList.remove('is-superadmin');
+                        document.body.classList.remove('mode-charterer-60');
+                    }
+                    document.body.dataset.accountRole = accountRole;
+                    document.body.dataset.planTier = planTier;
+                }
+
+                // Indicador 🔒 PRO de MADRE: Exclusivamente visible en mode-charterer-60 cuando no sea broker, owner, charterer_pro ni superadmin
+                const lockBadge = document.getElementById('madre-topbar-lock-badge');
+                if (lockBadge) {
+                    if (isMode60 && !isSuper && accountRole !== 'broker' && accountRole !== 'owner' && planTier !== 'CHARTERER_PRO') {
+                        lockBadge.style.setProperty('display', 'inline-flex', 'important');
+                    } else {
+                        lockBadge.style.setProperty('display', 'none', 'important');
+                    }
+                }
+
+                // Conmutador de vistas y switchers de rol: Exclusivos de SUPER_ADMIN
+                const modeSwitch = document.getElementById('global-view-mode-switch');
+                if (modeSwitch) {
+                    if (isSuper) {
+                        modeSwitch.style.removeProperty('display');
+                        modeSwitch.classList.remove('hidden');
+                    } else {
+                        modeSwitch.style.setProperty('display', 'none', 'important');
+                        modeSwitch.classList.add('hidden');
+                    }
+                }
+                const roleSwitcher = document.getElementById('superadmin-role-switcher');
+                if (roleSwitcher && !isSuper) {
+                    roleSwitcher.style.setProperty('display', 'none', 'important');
+                    roleSwitcher.classList.add('hidden');
+                }
 
                 if (typeof window.updateSidebarRolePill === 'function') {
                     window.updateSidebarRolePill();
@@ -40495,7 +40767,6 @@ function createRouteAnchorElement(type) {
                     if (window.globalViewMode !== 'charterer' && typeof window.setGlobalViewMode === 'function') {
                         window.setGlobalViewMode('charterer');
                     }
-                    const modeSwitch = document.getElementById('global-view-mode-switch');
                     if (modeSwitch) {
                         modeSwitch.style.setProperty('display', 'none', 'important');
                         modeSwitch.classList.add('hidden');
@@ -40521,7 +40792,7 @@ function createRouteAnchorElement(type) {
                     if (tabBroker) tabBroker.setAttribute('data-role-locked', 'true');
                     if (tabShipper) tabShipper.removeAttribute('data-role-locked');
                 } else if (accountRole === 'owner') {
-                    if (window.globalViewMode !== 'owner' && typeof window.setGlobalViewMode === 'function') {
+                    if (!isSuper && window.globalViewMode !== 'owner' && typeof window.setGlobalViewMode === 'function') {
                         window.setGlobalViewMode('owner');
                     }
                     if (btnOwn) {
@@ -40540,7 +40811,7 @@ function createRouteAnchorElement(type) {
                     if (tabShipper) tabShipper.setAttribute('data-role-locked', 'true');
                     if (tabBroker) tabBroker.setAttribute('data-role-locked', 'true');
                 } else if (accountRole === 'charterer') {
-                    if (window.globalViewMode !== 'charterer' && typeof window.setGlobalViewMode === 'function') {
+                    if (!isSuper && window.globalViewMode !== 'charterer' && typeof window.setGlobalViewMode === 'function') {
                         window.setGlobalViewMode('charterer');
                     }
                     if (btnChr) {
@@ -40734,12 +41005,24 @@ function createRouteAnchorElement(type) {
                 }
                 const storedRole = (sessionStorage.getItem('seacharter_user_role') || localStorage.getItem('seacharter_user_role') || '').toUpperCase();
                 const storedAccount = (sessionStorage.getItem('seacharter_account_role') || localStorage.getItem('seacharter_account_role') || '').toLowerCase();
-                if (storedRole === 'OWNER' || storedAccount === 'owner') {
+                const storedPlanTier = (sessionStorage.getItem('seacharter_plan_tier') || localStorage.getItem('seacharter_plan_tier') || '').toUpperCase();
+                const isSuper = typeof window.isRealSuperAdmin === 'function' ? window.isRealSuperAdmin() : false;
+
+                if (isSuper) {
+                    document.body?.classList?.add('is-superadmin');
                     document.body?.classList?.remove('mode-charterer-60');
-                    if (typeof switchTab === 'function') {
-                        switchTab('OWNER');
-                    } else if (typeof window.switchTab === 'function') {
-                        window.switchTab('OWNER');
+                    return;
+                }
+
+                if (storedRole === 'OWNER' || storedAccount === 'owner' || storedRole === 'BROKER' || storedAccount === 'broker' || storedPlanTier === 'CHARTERER_PRO') {
+                    document.body?.classList?.remove('is-superadmin');
+                    document.body?.classList?.remove('mode-charterer-60');
+                    if (storedRole === 'OWNER' || storedAccount === 'owner') {
+                        if (typeof switchTab === 'function') {
+                            switchTab('OWNER');
+                        } else if (typeof window.switchTab === 'function') {
+                            window.switchTab('OWNER');
+                        }
                     }
                     return;
                 }
@@ -40793,6 +41076,7 @@ function createRouteAnchorElement(type) {
                                 localStorage.removeItem(k);
                             }
                             document.body?.classList?.remove('mode-charterer-60');
+                            document.body?.classList?.add('is-superadmin');
                         } catch (_) {}
                     }
 
@@ -40828,10 +41112,17 @@ function createRouteAnchorElement(type) {
                             return;
                         }
                             const userRole = String(data.user?.role || '').toUpperCase();
+                            const userEmail = String(data.user?.email || '').toLowerCase();
                             const orgType = String(data.organization?.orgType || data.organization?.org_type || '').toUpperCase();
                             const subStatus = String(data.organization?.subscriptionStatus || data.session?.subscriptionStatus || '').toUpperCase();
                             const planTier = String(data.organization?.planTier || data.organization?.plan_tier || data.session?.planTier || data.session?.plan_tier || '').toUpperCase();
-                            const isSuperOrDemo = isSuperUserSession || isDemoAccount || userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || String(data.user?.email || '').toLowerCase() === 'chartering@chartercorepro.com';
+                            const isActualSuper = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || userEmail === 'chartering@chartercorepro.com';
+
+                            if (!isActualSuper) {
+                                if (typeof window.purgeNonSuperAdminSessionResidues === 'function') {
+                                    window.purgeNonSuperAdminSessionResidues();
+                                }
+                            }
 
                             if (planTier) {
                                 try {
@@ -40847,7 +41138,7 @@ function createRouteAnchorElement(type) {
                                 } catch (_) {}
                             }
 
-                            if (isSuperOrDemo) {
+                            if (isActualSuper) {
                                 try {
                                     sessionStorage.setItem(PRIVILEGED_KEY, 'true');
                                     sessionStorage.setItem('seacharter_is_superadmin', 'true');
@@ -40856,14 +41147,32 @@ function createRouteAnchorElement(type) {
                                     localStorage.setItem('seacharter_superadmin_privileged', 'true');
                                     window.setCharterer60Mode?.(false);
                                     document.body?.classList?.remove('mode-charterer-60');
+                                    document.body?.classList?.add('is-superadmin');
                                 } catch (_) {}
+                            } else {
+                                document.body?.classList?.remove('is-superadmin');
                             }
 
                             // Cuentas de cargador / captación: evaluación centralizada mediante syncChartererPlanState
-                            if (!isSuperOrDemo && userRole !== 'BROKER' && userRole !== 'OWNER' && (userRole === 'AGENT' || userRole === 'PORT_AGENT' || orgType === 'AGENT' || orgType === 'PORT_AGENT' || userRole === 'CHARTERER' || orgType === 'CHARTERER')) {
+                            if (!isActualSuper && userRole !== 'BROKER' && userRole !== 'OWNER' && (userRole === 'AGENT' || userRole === 'PORT_AGENT' || orgType === 'AGENT' || orgType === 'PORT_AGENT' || userRole === 'CHARTERER' || orgType === 'CHARTERER')) {
+                                const effectivePlan = planTier === 'CHARTERER_PRO' ? 'CHARTERER_PRO' : 'CHARTERER_60';
+                                try {
+                                    sessionStorage.setItem('seacharter_plan_tier', effectivePlan);
+                                    localStorage.setItem('seacharter_plan_tier', effectivePlan);
+                                    window.__seacharter_plan_tier = effectivePlan;
+                                    sessionStorage.setItem('seacharter_user_role', 'CHARTERER');
+                                    localStorage.setItem('seacharter_user_role', 'CHARTERER');
+                                    sessionStorage.setItem('seacharter_account_role', 'charterer');
+                                    localStorage.setItem('seacharter_account_role', 'charterer');
+                                    if (userEmail) {
+                                        sessionStorage.setItem('seacharter_user_email', userEmail);
+                                        localStorage.setItem('seacharter_user_email', userEmail);
+                                    }
+                                } catch (_) {}
+
                                 window.setAccountRoleLock('charterer');
                                 if (typeof window.syncChartererPlanState === 'function') {
-                                    window.syncChartererPlanState(planTier, userRole, orgType);
+                                    window.syncChartererPlanState(effectivePlan, userRole, orgType);
                                 }
                                 if (subStatus) {
                                     try {
@@ -40917,8 +41226,8 @@ function createRouteAnchorElement(type) {
                             }
 
                             const currentStoredRole = sessionStorage.getItem(ROLE_LOCK_KEY);
-                            if (!currentStoredRole || (isSuperOrDemo && currentStoredRole === 'owner')) {
-                                if (isSuperOrDemo) {
+                            if (!currentStoredRole || (isActualSuper && currentStoredRole === 'owner')) {
+                                if (isActualSuper) {
                                     window.setAccountRoleLock('super_admin');
                                 } else if (orgType === 'OWNER' || userRole === 'OWNER' || orgType === 'SHIPOWNER') {
                                     window.setAccountRoleLock('owner');
@@ -92846,33 +93155,63 @@ window.actualizarGrabCapacityVisibility = function() {
             function setGlobalViewMode(mode) {
                 const next = normalizeMode(mode);
 
-                // Verificación de restricciones de plan y rol
-                const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
-                const accountRole = typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : 'broker';
+                const isRealSuper = (typeof window.isRealSuperAdmin === 'function')
+                    ? window.isRealSuperAdmin()
+                    : (function() {
+                        try {
+                            return sessionStorage.getItem('seacharter_is_superadmin') === 'true' ||
+                                   sessionStorage.getItem('seacharter_superadmin_privileged') === 'true' ||
+                                   localStorage.getItem('seacharter_is_superadmin') === 'true' ||
+                                   (sessionStorage.getItem('seacharter_user_role') || '').toUpperCase() === 'SUPER_ADMIN' ||
+                                   (localStorage.getItem('seacharter_user_role') || '').toUpperCase() === 'SUPER_ADMIN' ||
+                                   String(sessionStorage.getItem('seacharter_user_email') || '').toLowerCase() === 'chartering@chartercorepro.com' ||
+                                   (document.body && document.body.classList.contains('is-superadmin'));
+                        } catch (_) { return false; }
+                    })();
 
-                if (isMode60 && next !== 'charterer') {
-                    if (typeof window.openPlanUpgradeModal === 'function') {
-                        window.openPlanUpgradeModal('Cambio de rol (OWN / BRK)');
-                    }
-                    return 'charterer';
-                }
+                if (isRealSuper) {
+                    try {
+                        sessionStorage.setItem('seacharter_is_superadmin', 'true');
+                        sessionStorage.setItem('seacharter_view_mode', next);
+                        localStorage.setItem('seacharter_view_mode', next);
+                        window.seacharter_view_mode = next;
+                        document.body?.classList?.add('is-superadmin');
+                        document.body?.classList?.remove('mode-charterer-60');
+                    } catch (_) {}
+                    // Garantiza que SUPER_ADMIN nunca sobreescribe seacharter_account_role ni seacharter_user_role
+                } else {
+                    // Verificación de restricciones de plan y rol para usuarios no superadmin
+                    const isMode60 = typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode();
+                    const accountRole = typeof window.getAccountRoleLock === 'function' ? window.getAccountRoleLock() : 'broker';
 
-                if (!isMode60 && accountRole === 'owner' && next !== 'owner') {
-                    if (typeof showToast === 'function') {
-                        showToast('Cuenta con acceso exclusivo a rol Armador (OWN)', false, 'warning');
+                    if (isMode60 && next !== 'charterer') {
+                        if (typeof window.openPlanUpgradeModal === 'function') {
+                            window.openPlanUpgradeModal('Cambio de rol (OWN / BRK)');
+                        }
+                        return 'charterer';
                     }
-                    return 'owner';
-                }
 
-                if (!isMode60 && accountRole === 'charterer' && next !== 'charterer') {
-                    if (typeof showToast === 'function') {
-                        showToast('Cuenta con acceso exclusivo a rol Cargador (CHR)', false, 'warning');
+                    if (!isMode60 && accountRole === 'owner' && next !== 'owner') {
+                        if (typeof showToast === 'function') {
+                            showToast('Cuenta con acceso exclusivo a rol Armador (OWN)', false, 'warning');
+                        }
+                        return 'owner';
                     }
-                    return 'charterer';
+
+                    if (!isMode60 && accountRole === 'charterer' && next !== 'charterer') {
+                        if (typeof showToast === 'function') {
+                            showToast('Cuenta con acceso exclusivo a rol Cargador (CHR)', false, 'warning');
+                        }
+                        return 'charterer';
+                    }
                 }
 
                 window.globalViewMode = next;
-                try { window.localStorage?.setItem(STORAGE_KEY, next); } catch (_) { /* modo privado */ }
+                try {
+                    window.localStorage?.setItem(STORAGE_KEY, next);
+                    sessionStorage?.setItem('seacharter_view_mode', next);
+                    localStorage?.setItem('seacharter_view_mode', next);
+                } catch (_) { /* modo privado */ }
                 if ((next === 'owner' || next === 'charterer') && typeof toggleSidebarExpandCollapse === 'function') {
                     const isDesktop = typeof window !== 'undefined' && window.innerWidth >= 1024;
                     toggleSidebarExpandCollapse(isDesktop);
