@@ -4,6 +4,7 @@ import { ensureGlobalFleetGlobeLoaded, destroyGlobalFleetGlobe } from '../map-ca
 import { getStipulatedClauses } from '../dry-bulk-clause-matrix.js';
 import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
+import LiveNegotiationDrawer from './LiveNegotiationDrawer.jsx';
 import { notifyError, notifySuccess, notifyWarning, notifyInfo } from '../utils/appNotifier.mjs';
 import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
 import { useCommercialPortalLang, tPortal as commercialTPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
@@ -1018,6 +1019,7 @@ export function OwnerPortalWorkspace() {
   const [activeTab, setActiveTab] = useState('control'); // 'control' | 'vetting' | 'voyages' | 'recaps'
   const [ownerRecapsList, setOwnerRecapsList] = useState([]);
   const [copiedOwnerRecapId, setCopiedOwnerRecapId] = useState(null);
+  const [negotiationCargo, setNegotiationCargo] = useState(null);
   const [fleet, setFleet] = useState([]);
   const [voyages, setVoyages] = useState([]);
   const [inquiries, setInquiries] = useState([]);
@@ -7650,17 +7652,31 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
                               {/* 5. Acción */}
                               <td className="py-3 px-4 text-right">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setSelectedInquiryId(inq.id);
-                                    if (hasUnread) markInquirySeenHandler(inq.id);
-                                  }}
-                                  className="px-3 py-1.5 rounded-lg text-xs font-bold text-blue-600 hover:text-white bg-blue-50 hover:bg-blue-600 border border-blue-200 transition cursor-pointer shadow-2xs whitespace-nowrap"
-                                >
-                                  {tPortal('Ver detalle →', lang)}
-                                </button>
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setNegotiationCargo(inq);
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-600 hover:text-white border border-emerald-200 transition cursor-pointer shadow-2xs whitespace-nowrap flex items-center gap-1"
+                                    title={tPortal('⏱️ Negociación Viva con Reloj', lang)}
+                                  >
+                                    <span>⏱️</span>
+                                    <span>{tPortal('Negociación Viva', lang)}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedInquiryId(inq.id);
+                                      if (hasUnread) markInquirySeenHandler(inq.id);
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg text-xs font-bold text-blue-600 hover:text-white bg-blue-50 hover:bg-blue-600 border border-blue-200 transition cursor-pointer shadow-2xs whitespace-nowrap"
+                                  >
+                                    {tPortal('Ver detalle →', lang)}
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           );
@@ -7792,6 +7808,16 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                               ? (inq.status === 'QUOTED_BY_OWNER' ? tPortal('COTIZADA POR ARMADOR', lang) : tPortal('COTIZADA', lang))
                               : inq.status}
                           </span>
+
+                          <button
+                            type="button"
+                            onClick={() => setNegotiationCargo(inq)}
+                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                            title={tPortal('⏱️ Negociación Viva con Reloj', lang)}
+                          >
+                            <span>⏱️</span>
+                            <span>{tPortal('Negociación Viva', lang)}</span>
+                          </button>
 
                           <button
                             type="button"
@@ -11051,6 +11077,12 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         </div>,
         document.body
       )}
+      <LiveNegotiationDrawer
+        isOpen={Boolean(negotiationCargo)}
+        onClose={() => setNegotiationCargo(null)}
+        cargo={negotiationCargo}
+        userRole="OWNER"
+      />
     </div>
   );
 }

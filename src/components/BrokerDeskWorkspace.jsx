@@ -68,8 +68,9 @@ import {
 import { printCleanGenconDocument, downloadCpDraftEmlOrPdf, stabilizeGenconHtml } from '../utils/genconPrintHelper.mjs';
 import { buildSanitizedMandateProof } from '../utils/mandateProofZeroLeak.mjs';
 import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
+import LiveNegotiationDrawer from './LiveNegotiationDrawer.jsx';
 import { notifyApp, confirmApp } from '../utils/appNotifier.mjs';
-import { useCommercialPortalLang } from '../i18n/commercialPortalI18n.mjs';
+import { useCommercialPortalLang, tPortal } from '../i18n/commercialPortalI18n.mjs';
 import {
   applyStaticEnglishToDom,
   restoreSpanishDom,
@@ -2719,6 +2720,7 @@ export default function BrokerDeskWorkspace() {
   const [drawerActiveTab, setDrawerActiveTab] = useState('owners');
   const [isChecklistExpanded, setIsChecklistExpanded] = useState(false);
   const [isSavingDrawerNotes, setIsSavingDrawerNotes] = useState(false);
+  const [isNegotiationDrawerOpen, setIsNegotiationDrawerOpen] = useState(false);
 
   // Fixture activo en el Drawer derecho
   const drawerFixture = useMemo(() => {
@@ -11481,6 +11483,19 @@ export default function BrokerDeskWorkspace() {
     }
   };
 
+  const handleNegotiationFixed = useCallback((fixedNeg) => {
+    setIsNegotiationDrawerOpen(false);
+    const linkedFix = (fixtures || []).find((fx) => isCargoMatchingFixture(selectedCargo, fx));
+    if (linkedFix) {
+      setWorkspaceTab('pipeline');
+      setDrawerFixtureId(linkedFix.id);
+      setDrawerActiveTab('recap');
+      markFixtureAsRead(linkedFix.id);
+    } else {
+      notifyApp(tPortal('Negociación Clean Fixed registrada. Puede formalizar el Fixture en el Pipeline.', lang), 'success');
+    }
+  }, [fixtures, selectedCargo, lang, tPortal]);
+
   return (
     <div ref={workspaceRef} className="w-full h-full flex flex-col bg-slate-100 text-slate-800 text-xs overflow-hidden select-text">
       {/* =========================================================================
@@ -13654,6 +13669,15 @@ export default function BrokerDeskWorkspace() {
                       >
                         <span>📡</span>
                         <span>Cruzar en Compatibilidad & Radar POL</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsNegotiationDrawerOpen(true)}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                        title={tPortal('⏱️ Negociación Viva con Reloj', lang)}
+                      >
+                        <span>⏱️</span>
+                        <span>{tPortal('Negociación Viva', lang)}</span>
                       </button>
                       {linkedFixture && (
                         <button
@@ -23488,6 +23512,14 @@ export default function BrokerDeskWorkspace() {
         onChange={handleBrokerMandateFileChange}
         accept=".pdf,.png,.jpg,.jpeg,.webp"
         className="hidden"
+      />
+
+      <LiveNegotiationDrawer
+        isOpen={isNegotiationDrawerOpen}
+        onClose={() => setIsNegotiationDrawerOpen(false)}
+        cargo={selectedCargo}
+        userRole="BROKER"
+        onFixed={handleNegotiationFixed}
       />
     </div>
   );
