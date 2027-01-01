@@ -542,9 +542,11 @@ export default async function handler(request: Request, context: Context) {
       );
     }
 
+    // Solo COUNTER_OFFER rota el turno; en el resto, la contraparte es la opuesta a quien actúa.
     const counterpartRole =
-      currentNeg.current_turn_role === 'OWNER' ? 'OWNER' :
-      currentNeg.current_turn_role === 'CHARTERER' ? 'CHARTERER' : 'BROKER';
+      action === 'COUNTER_OFFER' ? currentNeg.current_turn_role :
+      actorRole === 'OWNER' ? 'CHARTERER' :
+      actorRole === 'CHARTERER' ? 'OWNER' : 'ALL';
 
     const eventSeverity =
       action === 'LIFT_SUBS' ? 'SUCCESS' :
@@ -577,6 +579,7 @@ export default async function handler(request: Request, context: Context) {
       metadata: {
         freight_rate: body.freightRate,
         expires_at: currentNeg.expires_at || currentNeg.subs_expires_at,
+        subs_expires_at: currentNeg.subs_expires_at,
         round: currentNeg.active_round,
       },
       zeroLeakMasked: true,
@@ -595,6 +598,7 @@ export default async function handler(request: Request, context: Context) {
         metadata: {
           freight_rate: body.freightRate,
           expires_at: currentNeg.expires_at || currentNeg.subs_expires_at,
+          subs_expires_at: currentNeg.subs_expires_at,
           round: currentNeg.active_round,
           actor_role: actorRole,
         },
