@@ -322,7 +322,13 @@ function renderExecutiveDashboard() {
     trackingState.executiveRoot.render(React.createElement(DashboardExecutive, { contractData: getExecutiveContractData() }));
 }
 
+// Flag booleano reversible para ocultar accesos al Dashboard Ejecutivo / Laytime legado en Tracking
+const ENABLE_LEGACY_TRACKING_LAYTIME_UI = false; // Oculto temporalmente tras fusión con Post-Fixture 4B (reversible)
+
 function setTrackingActiveTab(activeTab) {
+    if (!ENABLE_LEGACY_TRACKING_LAYTIME_UI && activeTab === 'executive') {
+        activeTab = 'gis';
+    }
     trackingState.activeTab = activeTab === 'executive' ? 'executive' : 'gis';
     const executiveActive = trackingState.activeTab === 'executive';
     document.getElementById('tracking-live-shell')?.classList.toggle('is-gis-active', !executiveActive);
@@ -359,7 +365,7 @@ function createTrackingOverlay() {
             <div class="tracking-live-context"><span class="tracking-live-connection" id="tracking-live-connection">GIS disponible</span><span id="tracking-live-last-sync">Modo ruta libre</span><span data-tracking-datalastic-credit></span></div>
             <nav class="tracking-live-tabs" role="tablist" aria-label="Vistas del contrato">
                 <button type="button" class="tracking-live-tab is-active" role="tab" aria-selected="true" aria-controls="tracking-gis-view" data-tracking-tab="gis"><i class="fa-solid fa-earth-europe" aria-hidden="true"></i><span>Tracking GIS</span></button>
-                <button type="button" class="tracking-live-tab" role="tab" aria-selected="false" aria-controls="tracking-executive-view" data-tracking-tab="executive" tabindex="-1"><i class="fa-solid fa-chart-line" aria-hidden="true"></i><span>Dashboard Ejecutivo &amp; Laytime</span></button>
+                <button type="button" class="tracking-live-tab" role="tab" aria-selected="false" aria-controls="tracking-executive-view" data-tracking-tab="executive" tabindex="-1"${!ENABLE_LEGACY_TRACKING_LAYTIME_UI ? ' style="display:none;" hidden' : ''}><i class="fa-solid fa-chart-line" aria-hidden="true"></i><span>Dashboard Ejecutivo &amp; Laytime</span></button>
             </nav>
             <div class="tracking-live-actions">
                 <button type="button" class="tracking-live-refresh map-icon-button" id="tracking-live-refresh" aria-label="Actualizar datos"><i class="fa-solid fa-rotate"></i></button>
@@ -1723,7 +1729,7 @@ function renderTrackingAnalytics(data) {
                 ${milestones.map((milestone) => `<article class="tracking-step ecosystem-panel" data-status="${escapeTrackingHtml(milestone.status)}"><div class="tracking-step-head"><span class="tracking-step-number">0${escapeTrackingHtml(milestone.phase)}</span><span class="tracking-step-status">${escapeTrackingHtml(trackingStatusLabel(milestone.status))}</span></div><h3>${escapeTrackingHtml(milestone.title)}</h3><div class="tracking-step-metrics">${renderMilestoneMetrics(milestone)}</div></article>`).join('')}
             </div>
         </section>
-        <section class="tracking-laytime-panel ecosystem-panel">
+        <section class="tracking-laytime-panel ecosystem-panel"${!ENABLE_LEGACY_TRACKING_LAYTIME_UI ? ' style="display:none;" hidden' : ''}>
             <div class="tracking-section-heading"><div><span>03 / Laytime desk</span><h2>Plancha y demoras</h2></div><p>Cálculo contractual por segundos · SHINC/SHEX · Weather Permitting</p></div>
             <div id="tracking-laytime-workspace" class="tracking-laytime-workspace"><div class="tracking-laytime-loading">Cargando estado de plancha…</div></div>
         </section>
@@ -2263,8 +2269,8 @@ async function openTrackingVesselOperativa(vesselIdentity) {
     // 1. Open tracking live overlay
     openTrackingLive();
 
-    // 2. Switch tab to executive dashboard
-    setTrackingActiveTab('executive');
+    // 2. Switch tab to executive dashboard (if legacy UI is enabled; otherwise fallback to gis)
+    setTrackingActiveTab(ENABLE_LEGACY_TRACKING_LAYTIME_UI ? 'executive' : 'gis');
 
     // 3. Register selected vessel into trackingState
     trackingState.selectedVessel = {
@@ -2394,7 +2400,7 @@ function openTrackingVoyage(contractRefOrVessel, tab = 'executive') {
         const form = document.getElementById('tracking-reference-search-form');
         form?.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
     }
-    setTrackingActiveTab(tab === 'gis' ? 'gis' : 'executive');
+    setTrackingActiveTab(ENABLE_LEGACY_TRACKING_LAYTIME_UI ? (tab === 'gis' ? 'gis' : 'executive') : 'gis');
 }
 
 window.openTrackingLive = openTrackingLive;

@@ -324,5 +324,12 @@
   "Desglose Cronológico de Plancha Acumulada": "Chronological Breakdown of Accumulated Laytime",
   "Incompatible para carga seca": "Incompatible with dry cargo",
   "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca": "Technical incompatibility: Tanker vessel not compatible with dry cargo",
-  "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca.": "Technical incompatibility: Tanker vessel not compatible with dry cargo."
+  "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca.": "Technical incompatibility: Tanker vessel not compatible with dry cargo.",
+  "Vista Ejecutiva": "Executive View",
+  "Vista Compacta": "Compact View",
+  "Exportar Laytime PDF": "Export Laytime PDF",
+  "📊 Vista Ejecutiva": "📊 Executive View",
+  "◧ Vista Compacta": "◧ Compact View",
+  "🖨️ Exportar Laytime PDF": "🖨️ Export Laytime PDF",
+  "Dashboard & Plancha": "Dashboard & Laytime"
 }

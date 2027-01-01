@@ -13675,7 +13675,7 @@ export default function BrokerDeskWorkspace() {
                       <button
                         type="button"
                         onClick={() => setIsNegotiationDrawerOpen(true)}
-                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-300 font-bold text-xs transition shadow-2xs flex items-center gap-1.5 cursor-pointer"
                         title={tPortal('⏱️ Negociación Viva con Reloj', lang)}
                       >
                         <span>⏱️</span>
@@ -13684,7 +13684,7 @@ export default function BrokerDeskWorkspace() {
                       <button
                         type="button"
                         onClick={() => setIsPostFixtureOpen(true)}
-                        className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-300 font-bold text-xs transition shadow-2xs flex items-center gap-1.5 cursor-pointer"
                         title={tPortal('📋 Post-Fixture · NOR, SOF & Laytime', lang)}
                       >
                         <span>📋</span>

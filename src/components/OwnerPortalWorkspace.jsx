@@ -1022,6 +1022,7 @@ export function OwnerPortalWorkspace() {
   const [copiedOwnerRecapId, setCopiedOwnerRecapId] = useState(null);
   const [negotiationCargo, setNegotiationCargo] = useState(null);
   const [postFixtureCargo, setPostFixtureCargo] = useState(null);
+  const [postFixtureViewMode, setPostFixtureViewMode] = useState('drawer');
   const [fleet, setFleet] = useState([]);
   const [voyages, setVoyages] = useState([]);
   const [inquiries, setInquiries] = useState([]);
@@ -3336,6 +3337,71 @@ export function OwnerPortalWorkspace() {
   // Helper para abrir Dashboard Ejecutivo & Plancha hidratando TrackingStore y transmitiendo el contrato
   const handleOpenTrackingForVoyage = (voy, tab = 'executive') => {
     if (!voy) return;
+
+    // Preservar integración bajo flag para abrir el cajón de Post-Fixture 4B en Vista Ejecutiva
+    const USE_POST_FIXTURE_4B_FOR_VOYAGE_DASHBOARD = true;
+    if (USE_POST_FIXTURE_4B_FOR_VOYAGE_DASHBOARD) {
+      const cleanImo = String(voy.imo_number || '').replace(/\D/g, '');
+      const cleanVName = String(voy.vessel_name || '').replace(/^M\/V\s+/i, '').toLowerCase().trim();
+
+      const fleetVessel = (fleet || []).find((v) => {
+        const fImo = String(v.imoNumber || v.imo || v.imo_number || '').replace(/\D/g, '');
+        if (cleanImo && fImo && cleanImo === fImo) return true;
+        const fName = String(v.vesselName || v.name || '').replace(/^M\/V\s+/i, '').toLowerCase().trim();
+        return cleanVName && fName && (cleanVName === fName || cleanVName.includes(fName) || fName.includes(cleanVName));
+      });
+
+      const resolvedImo = fleetVessel?.imoNumber || fleetVessel?.imo || cleanImo || '';
+      const resolvedName = fleetVessel?.vesselName || fleetVessel?.name || voy.vessel_name || (resolvedImo ? `M/V IMO ${resolvedImo}` : 'M/V TBN');
+
+      const mappedCargo = {
+        id: voy.id || voy.contract_ref || voy.voyage_id,
+        reference: voy.contract_ref,
+        cargo_reference: voy.contract_ref,
+        order_id: voy.contract_ref,
+        contractRef: voy.contract_ref,
+        contract_ref: voy.contract_ref,
+        vesselName: resolvedName,
+        vessel_name: resolvedName,
+        vessel: resolvedName,
+        vesselImo: resolvedImo || null,
+        imo: resolvedImo || null,
+        vessel_imo: resolvedImo || null,
+        mmsi: fleetVessel?.mmsi || voy.mmsi || null,
+        vesselMmsi: fleetVessel?.mmsi || voy.mmsi || null,
+        polName: voy.pol_name || voy.pol || 'POL',
+        pol_name: voy.pol_name || voy.pol || 'POL',
+        loadPort: voy.pol_name || voy.pol || 'POL',
+        load_port: voy.pol_name || voy.pol || 'POL',
+        pol: voy.pol_name || voy.pol || 'POL',
+        podName: voy.pod_name || voy.pod || 'POD',
+        pod_name: voy.pod_name || voy.pod || 'POD',
+        dischargePort: voy.pod_name || voy.pod || 'POD',
+        discharge_port: voy.pod_name || voy.pod || 'POD',
+        pod: voy.pod_name || voy.pod || 'POD',
+        cargoProduct: voy.cargo_name || voy.cargo_product || 'Bulk Cargo',
+        cargo_name: voy.cargo_name || voy.cargo_product || 'Bulk Cargo',
+        commodity: voy.cargo_name,
+        cargoType: voy.cargo_name,
+        cargoQtyMt: voy.cargo_quantity_mt || voy.cargo_quantity || voy.quantity_mt || 0,
+        quantity_mt: voy.cargo_quantity_mt || 0,
+        quantityMt: voy.cargo_quantity_mt || 0,
+        quantity: voy.cargo_quantity_mt || 0,
+        loadRateMtDay: voy.load_rate_mt_day || voy.load_rate || voy.rateLoad || 10000,
+        dischargeRateMtDay: voy.discharge_rate_mt_day || voy.discharge_rate || voy.rateDischarge || 10000,
+        laytimeClause: voy.laytime_clause || 'SSHEX',
+        turnTimeHours: voy.turn_time_hours != null ? voy.turn_time_hours : 6,
+        demurrageRateDay: voy.demurrage_rate_day || 5000,
+        despatchRateDay: voy.despatch_rate_day || 2500,
+        status: voy.status || 'FIXED',
+        voyage: voy,
+      };
+
+      setPostFixtureViewMode('executive');
+      setPostFixtureCargo(mappedCargo);
+      return;
+    }
+
     if (typeof window !== 'undefined') {
       // 1. Buscar buque en fleet por IMO o por nombre normalizado
       const cleanImo = String(voy.imo_number || '').replace(/\D/g, '');
@@ -3467,6 +3533,22 @@ export function OwnerPortalWorkspace() {
   // Direct access to Dashboard Ejecutivo & Laytime with full vessel identity & live telemetry
   const handleOpenOperativa = (vessel) => {
     if (!vessel) return;
+
+    const USE_POST_FIXTURE_4B_FOR_VOYAGE_DASHBOARD = true;
+    if (USE_POST_FIXTURE_4B_FOR_VOYAGE_DASHBOARD && vessel?.activeVoyage?.contractRef) {
+      const voy = {
+        contract_ref: vessel.activeVoyage.contractRef,
+        vessel_name: vessel.vesselName || vessel.name,
+        imo_number: vessel.imoNumber || vessel.imo,
+        mmsi: vessel.mmsi,
+        pol_name: vessel.activeVoyage.polName || vessel.openPort,
+        pod_name: vessel.activeVoyage.podName,
+        cargo_name: vessel.activeVoyage.cargoName,
+        cargo_quantity_mt: vessel.activeVoyage.cargoQuantityMt,
+      };
+      handleOpenTrackingForVoyage(voy, 'executive');
+      return;
+    }
     const vesselIdentity = {
       imo: vessel.imoNumber || vessel.imo,
       mmsi: vessel.mmsi,
@@ -7826,7 +7908,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           <button
                             type="button"
                             onClick={() => setNegotiationCargo(inq)}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                            className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-300 font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs"
                             title={tPortal('⏱️ Negociación Viva con Reloj', lang)}
                           >
                             <span>⏱️</span>
@@ -7835,8 +7917,11 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
 
                           <button
                             type="button"
-                            onClick={() => setPostFixtureCargo(inq)}
-                            className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                            onClick={() => {
+                              setPostFixtureViewMode('drawer');
+                              setPostFixtureCargo(inq);
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-300 font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs"
                             title={tPortal('📋 Post-Fixture · NOR/SOF', lang)}
                           >
                             <span>📋</span>
@@ -11109,8 +11194,12 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
       />
       <PostFixtureLaytimeDrawer
         isOpen={Boolean(postFixtureCargo)}
-        onClose={() => setPostFixtureCargo(null)}
+        onClose={() => {
+          setPostFixtureCargo(null);
+          setPostFixtureViewMode('drawer');
+        }}
         cargo={postFixtureCargo}
+        initialViewMode={postFixtureViewMode}
         userRole="OWNER"
       />
     </div>

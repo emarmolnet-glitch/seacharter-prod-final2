@@ -40028,6 +40028,7 @@ function createRouteAnchorElement(type) {
         }
 
         function openTrackingVoyage(contractRef, tab = 'executive') {
+            const ENABLE_LEGACY_TRACKING_LAYTIME_UI = false; // Oculto temporalmente tras fusión con Post-Fixture 4B (reversible)
             if (contractRef) {
                 try {
                     localStorage.setItem('active_contract_ref', contractRef);
@@ -40045,7 +40046,8 @@ function createRouteAnchorElement(type) {
                         form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
                     }
                 }
-                const targetTabBtn = document.querySelector(`[data-tracking-tab="${tab === 'gis' ? 'gis' : 'executive'}"]`);
+                const targetTab = ENABLE_LEGACY_TRACKING_LAYTIME_UI ? (tab === 'gis' ? 'gis' : 'executive') : 'gis';
+                const targetTabBtn = document.querySelector(`[data-tracking-tab="${targetTab}"]`);
                 if (targetTabBtn) targetTabBtn.click();
                 return true;
             }

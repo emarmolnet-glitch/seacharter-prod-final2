@@ -139,16 +139,24 @@ function PostFixtureLaytimeDrawerContent({
   isOpen,
   onClose,
   cargo,
+  initialViewMode = 'drawer',
   userRole = 'BROKER',
 }) {
   const { lang } = useCommercialPortalLang();
 
   // Navigation & View States
+  const [viewMode, setViewMode] = useState(initialViewMode || 'drawer');
   const [portSide, setPortSide] = useState('POL');
   const [activeTab, setActiveTab] = useState('terms');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setViewMode(initialViewMode || 'drawer');
+    }
+  }, [isOpen, initialViewMode]);
 
   // Loaded dossier & events
   const [dossier, setDossier] = useState(null);
@@ -462,8 +470,13 @@ function PostFixtureLaytimeDrawerContent({
 
     const ref = safeText(dossier?.reference_code || cargo?.reference || cargo?.cargo_reference || cargo?.order_id || cargo?.id, 'EXP-LAYTIME');
     const vessel = safeText(dossier?.vessel_name || cargo?.vesselName || cargo?.vessel_name || cargo?.vessel, 'M/V TBN');
+    const polName = safeText(cargo?.polName || cargo?.pol_name || cargo?.loadPort || cargo?.load_port || cargo?.pol || dossier?.port_name, 'POL');
+    const podName = safeText(cargo?.podName || cargo?.pod_name || cargo?.dischargePort || cargo?.discharge_port || cargo?.pod, 'POD');
+    const imo = safeText(cargo?.imo || cargo?.vesselImo || cargo?.vessel_imo || dossier?.imo, '');
+    const qty = cargoQtyMt || dossier?.cargo_qty_mt || cargo?.quantity_mt || cargo?.quantityMt || cargo?.cargoQtyMt || cargo?.quantity || '';
+    const clause = laytimeClause || dossier?.laytime_clause || 'SSHEX';
     const port = safeText(
-      dossier?.port_name || (portSide === 'POL' ? (cargo?.polName || cargo?.pol_name || cargo?.loadPort || cargo?.pol) : (cargo?.podName || cargo?.pod_name || cargo?.dischargePort || cargo?.pod)),
+      dossier?.port_name || (portSide === 'POL' ? polName : podName),
       portSide
     );
     const isDem = calculation.status === 'DEMURRAGE';
@@ -508,8 +521,11 @@ function PostFixtureLaytimeDrawerContent({
           <div class="header-meta">
             <div>
               <h1>Laytime & SOF Statement</h1>
-              <div><strong>Vessel:</strong> ${vessel} | <strong>Port:</strong> ${port} (${portSide})</div>
-              <div><strong>Clause:</strong> ${dossier?.laytime_clause || 'SSHEX'} | <strong>Turn Time:</strong> ${turnTimeHours}h</div>
+              <div style="font-size: 13px; font-weight: bold; margin: 4px 0; color: #1e3a8a;">
+                ${polName} ➔ ${podName} ${qty ? `• ${Number(qty).toLocaleString()} MT` : ''}
+              </div>
+              <div><strong>Vessel:</strong> ${vessel}${imo ? ` (IMO: ${imo})` : ''} | <strong>Port:</strong> ${port} (${portSide})</div>
+              <div><strong>Clause:</strong> ${clause} | <strong>Turn Time:</strong> ${turnTimeHours}h</div>
             </div>
             <div style="text-align: right;">
               <div><strong>Ref:</strong> ${ref}</div>
@@ -574,7 +590,7 @@ function PostFixtureLaytimeDrawerContent({
     setTimeout(() => {
       printWindow.print();
     }, 250);
-  }, [dossier, cargo, portSide, calculation, turnTimeHours, lang]);
+  }, [dossier, cargo, portSide, calculation, turnTimeHours, cargoQtyMt, laytimeClause, lang]);
 
   // ALL HOOKS ABOVE. DO NOT RETURN BEFORE HOOKS.
   if (!isOpen) return null;
@@ -584,6 +600,9 @@ function PostFixtureLaytimeDrawerContent({
   const cargoName = safeText(cargo?.cargoProduct || cargo?.cargoType || cargo?.cargo_name || cargo?.commodity || cargo?.cargo_type, 'Bulk Cargo');
   const polDisplay = safeText(cargo?.polName || cargo?.pol_name || cargo?.loadPort || cargo?.load_port || cargo?.pol, tPortal('Carga', lang));
   const podDisplay = safeText(cargo?.podName || cargo?.pod_name || cargo?.dischargePort || cargo?.discharge_port || cargo?.pod, tPortal('Descarga', lang));
+  const execImo = safeText(cargo?.imo || cargo?.vesselImo || cargo?.vessel_imo || dossier?.imo, '');
+  const execMmsi = safeText(cargo?.mmsi || cargo?.vesselMmsi || cargo?.vessel_mmsi || dossier?.mmsi, '');
+  const execQty = cargoQtyMt || dossier?.cargo_qty_mt || cargo?.quantity_mt || cargo?.quantityMt || cargo?.cargoQtyMt || cargo?.quantity || '';
 
   const isDem = calculation.status === 'DEMURRAGE';
   const isDesp = calculation.status === 'DESPATCH';
@@ -592,7 +611,11 @@ function PostFixtureLaytimeDrawerContent({
     <div
       id="post-fixture-drawer-root"
       onClick={onClose}
-      className="fixed inset-0 flex justify-end backdrop-blur-xs transition-opacity animate-fade-in"
+      className={`fixed inset-0 flex transition-opacity animate-fade-in ${
+        viewMode === 'executive'
+          ? 'justify-center items-stretch lg:items-center p-0 lg:p-4'
+          : 'justify-end'
+      } backdrop-blur-xs`}
       style={{ zIndex: 99999, backgroundColor: 'rgba(15, 23, 42, 0.35)' }}
     >
       <style>{`
@@ -834,10 +857,14 @@ function PostFixtureLaytimeDrawerContent({
       {/* Main Drawer Container */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl bg-white h-full shadow-2xl flex flex-col border-l border-slate-200 overflow-hidden text-slate-800"
+        className={`w-full ${
+          viewMode === 'executive'
+            ? 'max-w-[96vw] xl:max-w-6xl h-full lg:h-[94vh] rounded-none lg:rounded-2xl border border-slate-300'
+            : 'max-w-3xl h-full border-l border-slate-200'
+        } bg-white shadow-2xl flex flex-col overflow-hidden text-slate-800 transition-all duration-200`}
       >
         {/* Header (shrink-0) */}
-        <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-4 shrink-0">
+        <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-4 shrink-0 flex-wrap">
           <div className="flex items-center gap-3">
             <span className="text-2xl">📋</span>
             <div>
@@ -864,7 +891,27 @@ function PostFixtureLaytimeDrawerContent({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            {/* View Mode Switcher */}
+            <button
+              type="button"
+              onClick={() => setViewMode((prev) => (prev === 'executive' ? 'drawer' : 'executive'))}
+              className="px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 shadow-2xs transition cursor-pointer flex items-center gap-1.5"
+              title={viewMode === 'executive' ? tPortal('Vista Compacta', lang) : tPortal('Vista Ejecutiva', lang)}
+            >
+              {viewMode === 'executive' ? (
+                <>
+                  <span>◧</span>
+                  <span>{tPortal('Vista Compacta', lang)}</span>
+                </>
+              ) : (
+                <>
+                  <span>📊</span>
+                  <span>{tPortal('Vista Ejecutiva', lang)}</span>
+                </>
+              )}
+            </button>
+
             {/* Quick Port Switcher */}
             <div className="flex bg-slate-200 p-0.5 rounded-lg border border-slate-300">
               <button
@@ -897,6 +944,89 @@ function PostFixtureLaytimeDrawerContent({
             </button>
           </div>
         </div>
+
+        {/* Banda Ejecutiva de Viaje & Telemetría (solo lectura en viewMode === 'executive') */}
+        {viewMode === 'executive' && (
+          <div className="bg-slate-900 text-white px-6 py-3 border-b border-slate-800 shrink-0 shadow-inner">
+            <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
+              {/* Ruta visual y datos de buque */}
+              <div className="flex items-center flex-wrap gap-x-4 gap-y-1.5 text-xs">
+                <div className="flex items-center gap-2 font-mono font-bold text-sky-400 bg-slate-800 px-2.5 py-1 rounded-md border border-slate-700">
+                  <span>{polDisplay}</span>
+                  <span className="text-slate-400">━━━🚢━━━▶</span>
+                  <span>{podDisplay}</span>
+                </div>
+                <div className="flex items-center gap-2 text-slate-300">
+                  <span className="font-bold text-white">{currentVessel}</span>
+                  {execImo && <span className="text-slate-400 text-[11px]">IMO: {execImo}</span>}
+                  {execMmsi && <span className="text-slate-400 text-[11px]">MMSI: {execMmsi}</span>}
+                  {execQty && (
+                    <span className="bg-slate-800 text-amber-300 px-2 py-0.5 rounded text-[11px] font-bold border border-slate-700">
+                      {Number(execQty).toLocaleString()} MT
+                    </span>
+                  )}
+                  <span className="bg-slate-800 text-emerald-300 px-2 py-0.5 rounded text-[11px] font-bold border border-slate-700">
+                    {safeText(laytimeClause || dossier?.laytime_clause || 'SSHEX')}
+                  </span>
+                  <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${
+                    dossier?.status === 'AGREED' ? 'bg-emerald-900 text-emerald-200 border border-emerald-700' :
+                    dossier?.status === 'SUBMITTED' ? 'bg-blue-900 text-blue-200 border border-blue-700' :
+                    'bg-amber-900 text-amber-200 border border-amber-700'
+                  }`}>
+                    {dossier?.status || 'OPEN'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Botón directo Exportar Laytime PDF */}
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handlePrintStatement}
+                  className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-300 font-bold text-xs transition cursor-pointer shadow-xs flex items-center gap-1.5"
+                  title={tPortal('Exportar Laytime PDF', lang)}
+                >
+                  <span>🖨️</span>
+                  <span>{tPortal('Exportar Laytime PDF', lang)}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Barra compacta de los 4 KPIs de plancha + Importe USD */}
+            <div className="mt-2.5 pt-2.5 border-t border-slate-800 grid grid-cols-2 sm:grid-cols-5 gap-2 items-center text-xs">
+              <div className="bg-slate-800/80 px-2.5 py-1.5 rounded border border-slate-700/60">
+                <span className="block text-[10px] uppercase font-bold text-slate-400">{tPortal('Tiempo Permitido', lang)}</span>
+                <span className="font-mono font-bold text-white text-sm">{formatHoursToDHM(calculation.allowedHours)}</span>
+              </div>
+              <div className="bg-slate-800/80 px-2.5 py-1.5 rounded border border-slate-700/60">
+                <span className="block text-[10px] uppercase font-bold text-slate-400">{tPortal('Tiempo Usado', lang)}</span>
+                <span className="font-mono font-bold text-white text-sm">{formatHoursToDHM(calculation.usedHours)}</span>
+              </div>
+              <div className="bg-slate-800/80 px-2.5 py-1.5 rounded border border-slate-700/60">
+                <span className="block text-[10px] uppercase font-bold text-slate-400">{tPortal('Tiempo Excluido', lang)}</span>
+                <span className="font-mono font-bold text-white text-sm">{formatHoursToDHM(calculation.excludedHours)}</span>
+              </div>
+              <div className="bg-slate-800/80 px-2.5 py-1.5 rounded border border-slate-700/60">
+                <span className="block text-[10px] uppercase font-bold text-slate-400">{tPortal('Saldo Final', lang)}</span>
+                <span className={`font-mono font-bold text-sm ${calculation.netDiffHours < 0 ? 'text-rose-400' : calculation.netDiffHours > 0 ? 'text-emerald-400' : 'text-slate-200'}`}>
+                  {formatHoursToDHM(calculation.netDiffHours)}
+                </span>
+              </div>
+              <div className={`col-span-2 sm:col-span-1 px-2.5 py-1.5 rounded border ${
+                isDem ? 'bg-rose-950/80 border-rose-700/80 text-rose-200' :
+                isDesp ? 'bg-emerald-950/80 border-emerald-700/80 text-emerald-200' :
+                'bg-slate-800/80 border-slate-700/60 text-slate-300'
+              }`}>
+                <span className="block text-[10px] uppercase font-bold opacity-80">
+                  {isDem ? 'Demurrage USD' : isDesp ? 'Despatch USD' : 'Saldo USD'}
+                </span>
+                <span className="font-mono font-black text-sm">
+                  {isDem ? `-$${calculation.amountUsd.toLocaleString()}` : isDesp ? `+$${calculation.amountUsd.toLocaleString()}` : '$0.00'}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Tab Navigation */}
         <div className="flex border-b border-slate-200 bg-slate-100 px-6 gap-2 shrink-0">

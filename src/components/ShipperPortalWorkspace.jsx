@@ -3881,7 +3881,7 @@ Departamento de Fletamentos
                           <button
                             type="button"
                             onClick={() => setNegotiationCargo(inq)}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                            className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-300 font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs"
                             title={tPortal('⏱️ Negociación Viva con Reloj', lang)}
                           >
                             <span>⏱️</span>
@@ -3891,7 +3891,7 @@ Departamento de Fletamentos
                           <button
                             type="button"
                             onClick={() => setPostFixtureCargo(inq)}
-                            className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                            className="px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-300 font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs"
                             title={tPortal('📋 Post-Fixture · NOR/SOF', lang)}
                           >
                             <span>📋</span>
