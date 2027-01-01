@@ -198,6 +198,18 @@ export async function fetchBrokerMatch(params = {}) {
     response = null;
   }
 
+  // Si la llamada local devuelve HTTP 401 o 403, retornar inmediatamente sin ejecutar el fallback remoto CORS
+  if (response && (response.status === 401 || response.status === 403)) {
+    return {
+      success: false,
+      status: response.status,
+      unauthorized: true,
+      shipowners: [],
+      loadAgents: [],
+      dischargeAgents: [],
+    };
+  }
+
   // Fallback automático al origen remoto de DataBridge si el endpoint local no responde o falla
   if (!response || !response.ok) {
     const remoteUrl = `${origin}/api/broker-match?${query.toString()}`;

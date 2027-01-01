@@ -2378,6 +2378,24 @@ function getInitialDecisionRole() {
   return 'owner';
 }
 
+function isRestrictedNonBrokerRole() {
+  if (typeof window === 'undefined') return false;
+  const raw =
+    window.currentUser?.role ||
+    window.currentRole ||
+    window.session?.user?.role ||
+    window.session?.role ||
+    (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('seacharter_account_role') : null) ||
+    (typeof localStorage !== 'undefined' ? localStorage.getItem('seacharter_account_role') : null) ||
+    (typeof localStorage !== 'undefined' ? localStorage.getItem('seacharter_user_role') : null) ||
+    '';
+  const role = String(raw).toUpperCase().trim();
+  if (role === 'BROKER' || role === 'SUPER_ADMIN' || role === 'ADMIN') {
+    return false;
+  }
+  return role === 'CHARTERER' || role === 'OWNER' || role === 'SHIPOWNER';
+}
+
 export default function BrokerDeskWorkspace() {
   const { lang } = useCommercialPortalLang();
   const workspaceRef = useRef(null);
@@ -4365,6 +4383,9 @@ export default function BrokerDeskWorkspace() {
 
   // Fetch Broker Matching
   const triggerBrokerMatch = useCallback(async (overrideFilters = {}) => {
+    if (isRestrictedNonBrokerRole()) {
+      return;
+    }
     if (matchingAbortControllerRef.current) {
       matchingAbortControllerRef.current.abort();
     }
@@ -4537,6 +4558,9 @@ export default function BrokerDeskWorkspace() {
 
   // Fetch Local & Neon Broker Orders (Private Orders)
   const loadBrokerOrdersData = useCallback(async (userIdOverride) => {
+    if (isRestrictedNonBrokerRole()) {
+      return;
+    }
     const effectiveUserId = userIdOverride || brokerUserId;
     // 1. Cargar local primero para render inmediato sin parpadeo
     const localList = getLocalBrokerOrders(effectiveUserId);
@@ -4605,6 +4629,9 @@ export default function BrokerDeskWorkspace() {
 
   // Fetch Local & Neon Open Positions (Position Lists)
   const loadOpenPositionsData = useCallback(async (paramsOverride = {}) => {
+    if (isRestrictedNonBrokerRole()) {
+      return;
+    }
     setIsLoadingOpenPositions(true);
     const effectiveUserId = paramsOverride.brokerUserId || brokerUserId;
     const localList = getLocalBrokerOpenPositions(effectiveUserId);
@@ -4675,6 +4702,7 @@ export default function BrokerDeskWorkspace() {
 
   // Initial Data Load (solo al montar el componente o cuando cambie brokerUserId)
   useEffect(() => {
+    if (isRestrictedNonBrokerRole()) return;
     hasAutoSelectedMatchingRef.current = false;
     setArchivedCargoIds(getBrokerArchivedCargoIds(brokerUserId));
     setArchivedFixtureIds(getBrokerArchivedFixtureIds(brokerUserId));
@@ -4984,6 +5012,7 @@ export default function BrokerDeskWorkspace() {
 
   // Bug 1 Fix: When clicking an open cargo, do NOT send cargoProduct / cargoType in `search`
   const handleSelectCargo = useCallback((cargo, forceSelect = false) => {
+    if (isRestrictedNonBrokerRole()) return;
     if (!cargo) return;
     if (!forceSelect && selectedCargo?.id === cargo.id) {
       setSelectedCargo(null);
@@ -5045,6 +5074,7 @@ export default function BrokerDeskWorkspace() {
 
   // Auto-selección de carga activa en pestañas activas (Task 1) - Evita doble disparo inicial con montaje
   useEffect(() => {
+    if (isRestrictedNonBrokerRole()) return;
     if (cargoQuickFilter === 'ARCHIVED') return;
     if (!combinedCargoes || combinedCargoes.length === 0) {
       if (!hasAutoSelectedMatchingRef.current && !isLoadingCargoes) {
@@ -7269,6 +7299,60 @@ export default function BrokerDeskWorkspace() {
       window.runEngine();
     }
   };
+
+  // Puente directo hacia el módulo Compatibilidad & Radar POL con la carga activa
+  const handleOpenCompatibilityWithCargo = useCallback((cargo) => {
+    if (!cargo) return;
+    const pol = cargo.polName || cargo.load_port || cargo.loadPort || '';
+    const pod = cargo.podName || cargo.discharge_port || cargo.dischargePort || '';
+    const qty = Number(cargo.cargoQtyMt ?? cargo.quantity_mt ?? cargo.quantity ?? 0);
+    const product = cargo.cargoProduct || cargo.cargoType || cargo.cargo_type || 'General Cargo';
+    let laycan = '';
+    if (cargo.laydaysStartAt && cargo.cancellingAt) {
+      laycan = `${String(cargo.laydaysStartAt).slice(5, 10)} / ${String(cargo.cancellingAt).slice(5, 10)}`;
+    } else if (cargo.laydays_start_at && cargo.cancelling_at) {
+      laycan = `${String(cargo.laydays_start_at).slice(5, 10)} / ${String(cargo.cancelling_at).slice(5, 10)}`;
+    } else if (cargo.laycan) {
+      laycan = String(cargo.laycan);
+    }
+
+    if (typeof window !== 'undefined') {
+      if (window.SeaCharterStore?.set) {
+        window.SeaCharterStore.set({
+          pol,
+          pod,
+          cargoQuantity: qty,
+          cargoQty: qty,
+          cargoProduct: product,
+          cargoType: product,
+          laycan,
+          laydaysStart: cargo.laydaysStartAt || cargo.laydays_start_at,
+          cancelling: cargo.cancellingAt || cargo.cancelling_at,
+        });
+      }
+      if (window.State) {
+        window.State.pol = pol;
+        window.State.pod = pod;
+        window.State.cargoQuantity = qty;
+        window.State.cargoProduct = product;
+        window.State.laycan = laycan;
+      }
+      if (window.CompatibilityModule?.setOperation) {
+        window.CompatibilityModule.setOperation({
+          polName: pol,
+          podName: pod,
+          cargoVolumeMt: qty,
+          cargoName: product,
+          laycan,
+          laydayStart: cargo.laydaysStartAt || cargo.laydays_start_at || '',
+          cancelling: cargo.cancellingAt || cargo.cancelling_at || '',
+        });
+      }
+      if (typeof window.switchTab === 'function') {
+        window.switchTab('compatibilidad');
+      }
+    }
+  }, []);
 
   // Cache en memoria para almacenar las coordenadas AIS recuperadas on-demand y no repetir peticiones
   const vesselAisCoordinatesCache = useRef(new Map());
@@ -13561,6 +13645,15 @@ export default function BrokerDeskWorkspace() {
                       >
                         <i className="fa-solid fa-calculator text-slate-500 text-[10px]"></i>
                         <span>Simular Viaje</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenCompatibilityWithCargo(selectedCargo)}
+                        className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs transition shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                        title="Cruzar carga activa en Compatibilidad y Radar POL"
+                      >
+                        <span>📡</span>
+                        <span>Cruzar en Compatibilidad & Radar POL</span>
                       </button>
                       {linkedFixture && (
                         <button

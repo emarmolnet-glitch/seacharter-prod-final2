@@ -1029,6 +1029,8 @@ export function OwnerPortalWorkspace() {
     sessionRef.current = session;
   }, [session]);
   const isInternalAdmin = ['SUPER_ADMIN', 'ADMIN'].includes(String(session?.role || session?.user?.role || session?.session?.role || '').toUpperCase()) || Boolean(session?.isSuperAdmin);
+  const isOwnerAccount = ['OWNER', 'SHIPOWNER'].includes(String(session?.role || session?.user?.role || session?.session?.role || '').toUpperCase()) || (!isInternalAdmin);
+  const canAccessRadarPol = isInternalAdmin || isOwnerAccount;
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -6148,7 +6150,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             {/* 3D Globe Stage (Left Column) */}
             <div className="owner-globe-stage flex-1 h-full relative bg-slate-950 border-r border-slate-200 flex flex-col">
               {/* Radar Floating Pill: GIS Armador vs Radar POL */}
-              {isInternalAdmin && controlMode === 'RADAR_POL' ? (
+              {canAccessRadarPol && controlMode === 'RADAR_POL' ? (
                 <div className="owner-radar-pill-bar absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 bg-white/95 backdrop-blur border border-slate-200 text-slate-700 shadow-sm px-3 py-1.5 rounded-xl pointer-events-auto">
                   <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse"></span>
@@ -6212,7 +6214,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
             {/* Fleet Cards & Management (Right Column) */}
             <div className="owner-fleet-panel w-full lg:w-[540px] xl:w-[580px] h-full flex flex-col bg-white border-l border-slate-200 overflow-y-auto">
               {/* Mode Switcher: Radar POL vs Mi Flota */}
-              {isInternalAdmin && (
+              {canAccessRadarPol && (
                 <div className="p-3 border-b border-slate-200 bg-slate-50/95 sticky top-0 z-20">
                   <div className="inline-flex rounded-xl border border-slate-200 p-1 bg-white shadow-xs w-full gap-1">
                     <button
@@ -6282,7 +6284,7 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                 </div>
               )}
 
-              {isInternalAdmin && controlMode === 'RADAR_POL' ? (
+              {canAccessRadarPol && controlMode === 'RADAR_POL' ? (
                 <>
                   {/* Radar POL Controls & Filters */}
                   <div className="p-4 border-b border-slate-200 bg-slate-50/50 space-y-3">

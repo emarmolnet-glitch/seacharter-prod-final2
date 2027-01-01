@@ -56,6 +56,9 @@ export interface RadarVesselItem {
   vessel_type: string | null;
   dwt: number | null;
   draft_meters: number | null;
+  built_year?: number | null;
+  loa?: number | null;
+  beam?: number | null;
   service_speed_knots: number | null;
   speed_knots: number;
   flag: string | null;
@@ -908,6 +911,9 @@ export async function queryPolRadar(params: {
       vessel_type: cleanString(row.vessel_type),
       dwt: row.dwt != null ? Math.round(Number(row.dwt)) : null,
       draft_meters: row.draft_meters != null ? Number(Number(row.draft_meters).toFixed(1)) : null,
+      built_year: rawYearBuilt != null && !isNaN(Number(rawYearBuilt)) && Number(rawYearBuilt) > 1900 ? Number(rawYearBuilt) : null,
+      loa: rawLoa != null && !isNaN(Number(rawLoa)) && Number(rawLoa) > 0 ? Number(Number(rawLoa).toFixed(1)) : null,
+      beam: rawBeam != null && !isNaN(Number(rawBeam)) && Number(rawBeam) > 0 ? Number(Number(rawBeam).toFixed(1)) : null,
       service_speed_knots: row.service_speed_knots != null ? Number(Number(row.service_speed_knots).toFixed(1)) : null,
       speed_knots: Number(speed.toFixed(1)),
       status: cleanString(row.status),
@@ -1036,7 +1042,7 @@ export default async (req: Request) => {
     const cookieHeader = req.headers.get("cookie") || "";
     let cookieUserId = "";
     if (cookieHeader) {
-      const match = cookieHeader.match(/(?:^|;\s*)(?:seacharter_user_id|owner_user_id)=([^;]+)/i);
+      const match = cookieHeader.match(/(?:^|;\s*)(?:seacharter_user_id|owner_user_id|broker_user_id)=([^;]+)/i);
       if (match) {
         cookieUserId = decodeURIComponent(match[1].trim());
       }
@@ -1147,6 +1153,8 @@ export default async (req: Request) => {
       isBlindMode = true;
     } else if (role === "OWNER") {
       isBlindMode = requestedBlind;
+    } else if (role === "BROKER") {
+      isBlindMode = Boolean(requestedBlind);
     } else {
       return new Response(
         JSON.stringify({
@@ -1194,10 +1202,13 @@ export default async (req: Request) => {
       const blindedVessels = result.vessels.map((v: RadarVesselItem, idx: number) => {
         const item: any = {
           id: v.id,
-          vessel_name: `Buque Verificado #${idx + 1}`,
+          vessel_name: `Buque Candidato #${idx + 1}`,
           vessel_type: v.vessel_type,
           dwt: v.dwt,
           draft_meters: v.draft_meters,
+          built_year: v.built_year ?? (v.blind_specs?.age_bracket ? null : null),
+          loa: v.loa ?? v.blind_specs?.loa_approx_m ?? null,
+          beam: v.beam ?? v.blind_specs?.beam_approx_m ?? null,
           service_speed_knots: v.service_speed_knots,
           speed_knots: v.speed_knots,
           status: v.status,
@@ -1229,7 +1240,7 @@ export default async (req: Request) => {
           contact_person: null,
           position_updated_at: null,
           source_bucket: v.source_bucket,
-          current_draught_m: null,
+          current_draught_m: v.current_draught_m,
           load_ratio: null,
           load_condition: v.load_condition,
           readiness_label: getReadinessLabel(v.dispatch_readiness),
@@ -1240,10 +1251,21 @@ export default async (req: Request) => {
         return item;
       });
 
+      const blindedSummary = result.summary ? {
+        ...result.summary,
+        portalOwnerCount: undefined,
+        portal_owner_count: undefined,
+        crmEmailReadyCount: undefined,
+        crm_email_ready_count: undefined,
+        crmOwnerNoEmailCount: undefined,
+        crm_owner_no_email_count: undefined,
+      } : result.summary;
+
       return new Response(
         JSON.stringify({
           ...result,
           blindMode: true,
+          summary: blindedSummary,
           vessels: blindedVessels,
         }),
         {
