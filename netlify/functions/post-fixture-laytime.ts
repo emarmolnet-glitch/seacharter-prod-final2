@@ -1,7 +1,40 @@
-import type { Config, Context } from '@netlify/functions';
+import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { extractOwnerSession } from './_shared/owner-auth-helper.js';
 import { calculateLaytimeStatement } from '../../src/utils/laytimeCalculator.mjs';
+import { emitBlindAlert } from './_shared/blind-alerts-helper.js';
+
+export function sanitizeStringField(val: any, fallback = ''): string {
+  if (val === null || val === undefined) return fallback;
+  if (typeof val === 'object') {
+    const extracted =
+      val.vesselName ||
+      val.vessel_name ||
+      val.name ||
+      val.label ||
+      val.portName ||
+      val.port_name ||
+      val.reference ||
+      val.referenceCode ||
+      val.reference_code ||
+      val.code ||
+      '';
+    return extracted ? String(extracted).trim() : fallback;
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object') {
+          return sanitizeStringField(parsed, fallback);
+        }
+      } catch (_) {}
+    }
+    return trimmed;
+  }
+  return String(val).trim();
+}
 
 let dbInitialized = false;
 
@@ -158,6 +191,11 @@ export default async function handler(request: Request, context: Context) {
     }
 
     const dossier = dosRes.rows[0];
+    if (dossier) {
+      dossier.vessel_name = sanitizeStringField(dossier.vessel_name);
+      dossier.port_name = sanitizeStringField(dossier.port_name);
+      dossier.reference_code = sanitizeStringField(dossier.reference_code);
+    }
     const { events, calculation } = await computeDossierStatement(pool, dossier);
 
     return new Response(
@@ -227,10 +265,10 @@ export default async function handler(request: Request, context: Context) {
 
       const values = [
         cargoId,
-        body.reference_code || null,
+        sanitizeStringField(body.reference_code) || null,
         portSide,
-        body.port_name || null,
-        body.vessel_name || null,
+        sanitizeStringField(body.port_name) || null,
+        sanitizeStringField(body.vessel_name) || null,
         body.cargo_qty_mt !== undefined ? Number(body.cargo_qty_mt) : null,
         body.rate_mt_day !== undefined ? Number(body.rate_mt_day) : null,
         body.allowed_hours_override !== undefined ? Number(body.allowed_hours_override) : null,
@@ -247,7 +285,34 @@ export default async function handler(request: Request, context: Context) {
 
       const savedRes = await pool.query(upsertQuery, values);
       const dossier = savedRes.rows[0];
+      if (dossier) {
+        dossier.vessel_name = sanitizeStringField(dossier.vessel_name);
+        dossier.port_name = sanitizeStringField(dossier.port_name);
+        dossier.reference_code = sanitizeStringField(dossier.reference_code);
+      }
       const { events, calculation } = await computeDossierStatement(pool, dossier);
+
+      if (body.nor_tendered_at || body.nor_accepted_at) {
+        const targetRole = userRole === 'OWNER' ? 'CHARTERER' : userRole === 'CHARTERER' ? 'OWNER' : 'ALL';
+        await emitBlindAlert(pool, {
+          targetRole: targetRole as any,
+          cargoId: dossier.cargo_id,
+          referenceCode: dossier.reference_code,
+          module: 'POST_FIXTURE',
+          eventType: 'NOR_SAVED',
+          severity: 'INFO',
+          title: `NOR Actualizado (${dossier.port_side || 'POL'}): ${dossier.reference_code || dossier.cargo_id}`,
+          message: `Aviso de Alistamiento (NOR) registrado para ${dossier.port_name || dossier.port_side}. Estado plancha: ${calculation?.status || 'OPEN'}.`,
+          metadata: {
+            port_side: dossier.port_side,
+            port_name: dossier.port_name,
+            status: dossier.status,
+            laytime_status: calculation?.status,
+            net_diff_hours: calculation?.netDiffHours,
+          },
+          zeroLeakMasked: true,
+        });
+      }
 
       return new Response(
         JSON.stringify({ success: true, dossier, events, calculation }),
@@ -277,10 +342,10 @@ export default async function handler(request: Request, context: Context) {
             ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'OPEN', $8) RETURNING id`,
             [
               cargoId,
-              body.reference_code || `PF-${Date.now().toString(36).toUpperCase()}`,
+              sanitizeStringField(body.reference_code) || `PF-${Date.now().toString(36).toUpperCase()}`,
               portSide,
-              body.port_name || null,
-              body.vessel_name || null,
+              sanitizeStringField(body.port_name) || null,
+              sanitizeStringField(body.vessel_name) || null,
               Number(body.cargo_qty_mt) || 0,
               Number(body.rate_mt_day) || 0,
               session.email || session.id || userRole,
@@ -319,7 +384,75 @@ export default async function handler(request: Request, context: Context) {
 
       const dosRes = await pool.query('SELECT * FROM post_fixture_dossiers WHERE id = $1', [dossierId]);
       const dossier = dosRes.rows[0] || null;
+      if (dossier) {
+        dossier.vessel_name = sanitizeStringField(dossier.vessel_name);
+        dossier.port_name = sanitizeStringField(dossier.port_name);
+        dossier.reference_code = sanitizeStringField(dossier.reference_code);
+      }
       const { events, calculation } = await computeDossierStatement(pool, dossier);
+
+      if (userRole === 'BROKER' || userRole === 'SUPER_ADMIN') {
+        await emitBlindAlert(pool, {
+          targetRole: 'ALL',
+          cargoId: dossier?.cargo_id,
+          referenceCode: dossier?.reference_code,
+          module: 'POST_FIXTURE',
+          eventType: 'SOF_UPDATED',
+          severity: 'INFO',
+          title: `SOF Actualizado (${dossier?.port_side || 'POL'}): ${dossier?.reference_code || dossier?.cargo_id}`,
+          message: `Nuevo evento SOF registrado por Mesa Bróker: "${body.label || 'Registro SOF'}". Saldo: ${calculation?.netDiffHours ?? 0} hrs (${calculation?.status || 'OPEN'}).`,
+          metadata: {
+            port_side: dossier?.port_side,
+            event_type: body.event_type,
+            label: body.label,
+            status: dossier?.status,
+            laytime_status: calculation?.status,
+            net_diff_hours: calculation?.netDiffHours,
+          },
+          zeroLeakMasked: true,
+        });
+      } else {
+        const counterpartRole = userRole === 'OWNER' ? 'CHARTERER' : 'OWNER';
+        await emitBlindAlert(pool, {
+          targetRole: counterpartRole as any,
+          cargoId: dossier?.cargo_id,
+          referenceCode: dossier?.reference_code,
+          module: 'POST_FIXTURE',
+          eventType: 'SOF_UPDATED',
+          severity: 'INFO',
+          title: `SOF Actualizado (${dossier?.port_side || 'POL'}): ${dossier?.reference_code || dossier?.cargo_id}`,
+          message: `Nuevo evento SOF registrado: "${body.label || 'Registro SOF'}". Saldo: ${calculation?.netDiffHours ?? 0} hrs (${calculation?.status || 'OPEN'}).`,
+          metadata: {
+            port_side: dossier?.port_side,
+            event_type: body.event_type,
+            label: body.label,
+            status: dossier?.status,
+            laytime_status: calculation?.status,
+            net_diff_hours: calculation?.netDiffHours,
+          },
+          zeroLeakMasked: true,
+        });
+        await emitBlindAlert(pool, {
+          targetRole: 'BROKER',
+          cargoId: dossier?.cargo_id,
+          referenceCode: dossier?.reference_code,
+          module: 'POST_FIXTURE',
+          eventType: 'SOF_UPDATED',
+          severity: 'INFO',
+          title: `[Supervisión] SOF Actualizado (${dossier?.port_side || 'POL'}): ${dossier?.reference_code || dossier?.cargo_id}`,
+          message: `Nuevo evento SOF registrado por ${userRole}: "${body.label || 'Registro SOF'}".`,
+          metadata: {
+            port_side: dossier?.port_side,
+            event_type: body.event_type,
+            label: body.label,
+            status: dossier?.status,
+            laytime_status: calculation?.status,
+            net_diff_hours: calculation?.netDiffHours,
+            actor_role: userRole,
+          },
+          zeroLeakMasked: false,
+        });
+      }
 
       return new Response(
         JSON.stringify({ success: true, dossier, events, calculation, event: insertedEvt.rows[0] }),
@@ -352,6 +485,11 @@ export default async function handler(request: Request, context: Context) {
         ? await pool.query('SELECT * FROM post_fixture_dossiers WHERE id = $1', [dossierId])
         : { rows: [] };
       const dossier = dosRes.rows[0] || null;
+      if (dossier) {
+        dossier.vessel_name = sanitizeStringField(dossier.vessel_name);
+        dossier.port_name = sanitizeStringField(dossier.port_name);
+        dossier.reference_code = sanitizeStringField(dossier.reference_code);
+      }
       const { events, calculation } = await computeDossierStatement(pool, dossier);
 
       return new Response(
@@ -378,7 +516,79 @@ export default async function handler(request: Request, context: Context) {
       );
 
       const dossier = updated.rows[0] || null;
+      if (dossier) {
+        dossier.vessel_name = sanitizeStringField(dossier.vessel_name);
+        dossier.port_name = sanitizeStringField(dossier.port_name);
+        dossier.reference_code = sanitizeStringField(dossier.reference_code);
+      }
       const { events, calculation } = await computeDossierStatement(pool, dossier);
+
+      if (newStatus === 'SUBMITTED' || newStatus === 'AGREED') {
+        const eventType = newStatus === 'SUBMITTED' ? 'LAYTIME_SUBMITTED' : 'LAYTIME_AGREED';
+        const severity = newStatus === 'AGREED' ? 'SUCCESS' : 'WARNING';
+        const titleBase = `Plancha ${newStatus === 'AGREED' ? 'Acordada' : 'Presentada'} (${dossier?.port_side || 'POL'}): ${dossier?.reference_code || dossier?.cargo_id}`;
+        const msgBase = `Liquidación de plancha marcada como ${newStatus}. Saldo: ${calculation?.netDiffHours ?? 0} hrs ($${calculation?.amountUsd ?? 0} USD - ${calculation?.status || 'EVEN'}).`;
+
+        if (userRole === 'BROKER' || userRole === 'SUPER_ADMIN') {
+          await emitBlindAlert(pool, {
+            targetRole: 'ALL',
+            cargoId: dossier?.cargo_id,
+            referenceCode: dossier?.reference_code,
+            module: 'POST_FIXTURE',
+            eventType,
+            severity,
+            title: titleBase,
+            message: msgBase,
+            metadata: {
+              port_side: dossier?.port_side,
+              status: newStatus,
+              laytime_status: calculation?.status,
+              amount_usd: calculation?.amountUsd,
+              net_diff_hours: calculation?.netDiffHours,
+            },
+            zeroLeakMasked: true,
+          });
+        } else {
+          const counterpartRole = userRole === 'OWNER' ? 'CHARTERER' : 'OWNER';
+          await emitBlindAlert(pool, {
+            targetRole: counterpartRole as any,
+            cargoId: dossier?.cargo_id,
+            referenceCode: dossier?.reference_code,
+            module: 'POST_FIXTURE',
+            eventType,
+            severity,
+            title: titleBase,
+            message: msgBase,
+            metadata: {
+              port_side: dossier?.port_side,
+              status: newStatus,
+              laytime_status: calculation?.status,
+              amount_usd: calculation?.amountUsd,
+              net_diff_hours: calculation?.netDiffHours,
+            },
+            zeroLeakMasked: true,
+          });
+          await emitBlindAlert(pool, {
+            targetRole: 'BROKER',
+            cargoId: dossier?.cargo_id,
+            referenceCode: dossier?.reference_code,
+            module: 'POST_FIXTURE',
+            eventType,
+            severity,
+            title: `[Supervisión] ${titleBase}`,
+            message: `${msgBase} (Registrado por ${userRole}).`,
+            metadata: {
+              port_side: dossier?.port_side,
+              status: newStatus,
+              laytime_status: calculation?.status,
+              amount_usd: calculation?.amountUsd,
+              net_diff_hours: calculation?.netDiffHours,
+              actor_role: userRole,
+            },
+            zeroLeakMasked: false,
+          });
+        }
+      }
 
       return new Response(
         JSON.stringify({ success: true, dossier, events, calculation, status: newStatus }),
@@ -397,11 +607,3 @@ export default async function handler(request: Request, context: Context) {
     { status: 405, headers: cors }
   );
 }
-
-export const config: Config = {
-  path: [
-    '/api/v1/post-fixture-laytime',
-    '/api/v1/post-fixture-laytime/*',
-    '/.netlify/functions/post-fixture-laytime',
-  ],
-};
