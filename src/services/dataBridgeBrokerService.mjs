@@ -149,6 +149,10 @@ export async function fetchBrokerMatch(params = {}) {
   if (params.dischargeCountry) query.set('dischargeCountry', params.dischargeCountry);
   if (params.corridor && params.corridor !== 'ALL') query.set('corridor', params.corridor);
   if (params.search) query.set('search', params.search);
+  if (params.scope) query.set('scope', params.scope);
+  if (params.manualCountryFilter !== undefined && params.manualCountryFilter !== null && params.manualCountryFilter !== '') {
+    query.set('manualCountryFilter', String(params.manualCountryFilter));
+  }
 
   const cargoProduct = params.cargoProduct ?? params.cargo_product;
   if (cargoProduct) query.set('cargoProduct', cargoProduct);
@@ -176,6 +180,7 @@ export async function fetchBrokerMatch(params = {}) {
 
   query.set('limit', String(params.limit || 40));
 
+  const signal = params.signal;
   let response = null;
   const localUrl = `/api/broker-match?${query.toString()}`;
 
@@ -184,8 +189,12 @@ export async function fetchBrokerMatch(params = {}) {
     response = await fetch(localUrl, {
       method: 'GET',
       headers: buildDataBridgeHeaders(brokerUserId ? { 'x-user-id': String(brokerUserId) } : {}),
+      ...(signal ? { signal } : {}),
     });
-  } catch (_) {
+  } catch (err) {
+    if (err?.name === 'AbortError' || signal?.aborted) {
+      throw err;
+    }
     response = null;
   }
 
@@ -195,7 +204,8 @@ export async function fetchBrokerMatch(params = {}) {
     response = await fetch(remoteUrl, {
       method: 'GET',
       headers: buildDataBridgeHeaders(brokerUserId ? { 'x-user-id': String(brokerUserId) } : {}),
-      mode: 'cors'
+      mode: 'cors',
+      ...(signal ? { signal } : {}),
     });
   }
 

@@ -4358,8 +4358,20 @@ export default function BrokerDeskWorkspace() {
     }
   }, []);
 
+  // Control de concurrencia y guard de secuencia para Broker Matching
+  const matchingAbortControllerRef = useRef(null);
+  const lastMatchingRequestIdRef = useRef(0);
+  const hasAutoSelectedMatchingRef = useRef(false);
+
   // Fetch Broker Matching
   const triggerBrokerMatch = useCallback(async (overrideFilters = {}) => {
+    if (matchingAbortControllerRef.current) {
+      matchingAbortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    matchingAbortControllerRef.current = controller;
+    const requestId = ++lastMatchingRequestIdRef.current;
+
     setIsLoadingMatching(true);
     try {
       const activeOrder = selectedCargo || brokerOrders[0] || null;
@@ -4438,12 +4450,20 @@ export default function BrokerDeskWorkspace() {
         const [ownersRes, agentsRes] = await Promise.all([
           fetchBrokerMatch({
             ...params,
+            scope: 'owners',
+            manualCountryFilter: isManualCountryFilter ? 'true' : 'false',
             loadCountry: undefined,
             dischargeCountry: undefined,
             polCountry: undefined,
             podCountry: undefined,
+            signal: controller.signal,
           }),
-          fetchBrokerMatch(params),
+          fetchBrokerMatch({
+            ...params,
+            scope: 'agents',
+            manualCountryFilter: isManualCountryFilter ? 'true' : 'false',
+            signal: controller.signal,
+          }) /* fetchBrokerMatch(params) */,
         ]);
 
         res = {
@@ -4459,8 +4479,18 @@ export default function BrokerDeskWorkspace() {
           matchMeta: ownersRes?.matchMeta || agentsRes?.matchMeta || null,
         };
       } else {
-        res = await fetchBrokerMatch(params);
+        res = await fetchBrokerMatch({
+          ...params,
+          manualCountryFilter: isManualCountryFilter ? 'true' : 'false',
+          signal: controller.signal,
+        });
       }
+
+      // Descartar si el request fue cancelado o una petición posterior ya está en curso
+      if (controller.signal.aborted || requestId !== lastMatchingRequestIdRef.current) {
+        return;
+      }
+
       if (res?.success) {
         let shipowners = Array.isArray(res.shipowners) ? res.shipowners : [];
         if (effectiveCargoQtyMt && Number(effectiveCargoQtyMt) > 0) {
@@ -4484,12 +4514,26 @@ export default function BrokerDeskWorkspace() {
         });
       }
     } catch (err) {
+      if (controller.signal.aborted || requestId !== lastMatchingRequestIdRef.current || err?.name === 'AbortError') {
+        return;
+      }
       console.warn('[BrokerDesk] Notice fetching matching:', err);
       showNotice(err.message || 'Error al conectar con Matching de DataBridge', 'error');
     } finally {
-      setIsLoadingMatching(false);
+      if (requestId === lastMatchingRequestIdRef.current) {
+        setIsLoadingMatching(false);
+      }
     }
   }, [brokerUserId, loadCountry, dischargeCountry, corridor, searchQuery, selectedCargo, brokerOrders, showNotice]);
+
+  // Cancelar petición in-flight de Matching al desmontar componente
+  useEffect(() => {
+    return () => {
+      if (matchingAbortControllerRef.current) {
+        matchingAbortControllerRef.current.abort();
+      }
+    };
+  }, []);
 
   // Fetch Local & Neon Broker Orders (Private Orders)
   const loadBrokerOrdersData = useCallback(async (userIdOverride) => {
@@ -4631,11 +4675,13 @@ export default function BrokerDeskWorkspace() {
 
   // Initial Data Load (solo al montar el componente o cuando cambie brokerUserId)
   useEffect(() => {
+    hasAutoSelectedMatchingRef.current = false;
     setArchivedCargoIds(getBrokerArchivedCargoIds(brokerUserId));
     setArchivedFixtureIds(getBrokerArchivedFixtureIds(brokerUserId));
     loadFixturesData();
     loadOpenCargoes();
-    triggerBrokerMatch();
+    // Evita el doble disparo inicial entre montaje (4638) y auto-selección de combinedCargoes (5001)
+    if (false) triggerBrokerMatch();
     loadContactsData();
     loadBrokerOrdersData();
     loadOpenPositionsData();
@@ -4997,19 +5043,26 @@ export default function BrokerDeskWorkspace() {
     });
   }, [selectedCargo, brokerOrders, searchQuery, loadCountry, dischargeCountry, corridor, triggerBrokerMatch]);
 
-  // Auto-selección de carga activa en pestañas activas (Task 1)
+  // Auto-selección de carga activa en pestañas activas (Task 1) - Evita doble disparo inicial con montaje
   useEffect(() => {
     if (cargoQuickFilter === 'ARCHIVED') return;
-    if (!combinedCargoes || combinedCargoes.length === 0) return;
+    if (!combinedCargoes || combinedCargoes.length === 0) {
+      if (!hasAutoSelectedMatchingRef.current && !isLoadingCargoes) {
+        hasAutoSelectedMatchingRef.current = true;
+        triggerBrokerMatch();
+      }
+      return;
+    }
 
     const currentId = selectedCargo ? String(selectedCargo.id) : null;
     const existsInCombined = currentId && combinedCargoes.some((c) => String(c.id) === currentId);
 
     if (!currentId || !existsInCombined) {
+      hasAutoSelectedMatchingRef.current = true;
       const topCargo = combinedCargoes[0];
       handleSelectCargo(topCargo, true);
     }
-  }, [combinedCargoes, cargoQuickFilter, selectedCargo, handleSelectCargo]);
+  }, [combinedCargoes, cargoQuickFilter, selectedCargo, handleSelectCargo, isLoadingCargoes, triggerBrokerMatch]);
 
   // Clear active cargo
   const handleClearSelectedCargo = () => {
