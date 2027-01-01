@@ -130,6 +130,55 @@ async function findDealEmails(pool: any, params: BlindEmailParams, roles: string
   return roles.map((role) => found[role]).filter(Boolean);
 }
 
+// broker_user_id puede traer el UUID del usuario, su email o una etiqueta de sistema
+// ('GUEST_INVITE', 'DataBridge CRM'...); solo vale si corresponde a un usuario activo.
+// Solo roles de mesa: un aviso de supervisión nunca debe llegar a una de las partes ni a un agente.
+async function findBrokerUserEmail(pool: any, brokerUserId?: string | null): Promise<string> {
+  const id = String(brokerUserId || '').trim();
+  if (!id) return '';
+  const row = await safeFirstRow(
+    pool,
+    `SELECT email FROM users
+     WHERE (id::text = $1 OR LOWER(email) = LOWER($1)) AND is_active = true AND role IN ('BROKER', 'ADMIN', 'SUPER_ADMIN')
+     LIMIT 1`,
+    [id]
+  );
+  const email = normalizeEmail(row?.email);
+  return isDemoOrBlockedEmail(email) ? '' : email;
+}
+
+async function findDealBrokerEmail(pool: any, params: BlindEmailParams): Promise<string> {
+  const cargoId = String(params.cargoId || '').trim();
+  const referenceCode = String(params.referenceCode || '').trim();
+  if (!cargoId && !referenceCode) return '';
+
+  // La referencia sola no basta si la negociación es de otro cargo: avisaría al bróker equivocado.
+  const neg = await safeFirstRow(
+    pool,
+    `SELECT broker_user_id FROM charter_negotiations
+     WHERE COALESCE(broker_user_id, '') <> ''
+       AND (($1 <> '' AND cargo_id = $1)
+         OR ($2 <> '' AND reference_code = $2 AND ($1 = '' OR COALESCE(cargo_id, '') = '')))
+     ORDER BY (reference_code = $2) DESC, (status IN ('ON_SUBS', 'CLEAN_FIXED')) DESC, updated_at DESC
+     LIMIT 1`,
+    [cargoId, referenceCode]
+  );
+  const negotiationBroker = await findBrokerUserEmail(pool, neg?.broker_user_id);
+  if (negotiationBroker || !cargoId) return negotiationBroker;
+
+  // El id serial va el último: puede coincidir por azar con el número de otro expediente.
+  const fixture = await safeFirstRow(
+    pool,
+    `SELECT broker_user_id FROM broker_fixtures
+     WHERE (id::text = $1 OR charterer_cargo_id::text = $1 OR expediente_id::text = $1)
+       AND broker_user_id NOT IN ('', 'DataBridge CRM', 'GUEST_INVITE', 'guest_invite', 'system', 'broker')
+     ORDER BY (charterer_cargo_id::text = $1 OR expediente_id::text = $1) IS TRUE DESC, updated_at DESC
+     LIMIT 1`,
+    [cargoId]
+  );
+  return findBrokerUserEmail(pool, fixture?.broker_user_id);
+}
+
 export async function resolveBlindEmailRecipients(
   pool: any,
   params: BlindEmailParams
@@ -138,6 +187,9 @@ export async function resolveBlindEmailRecipients(
 
   if (!candidates.length && params.targetUserId) {
     candidates = [await findUserEmail(pool, params.targetUserId)].filter(Boolean);
+  }
+  if (!candidates.length && !params.targetUserId && params.targetRole === 'BROKER') {
+    candidates = [await findDealBrokerEmail(pool, params)].filter(Boolean);
   }
   if (!candidates.length && params.targetRole === 'BROKER') {
     candidates = [normalizeEmail(process.env.BROKER_ALERT_EMAIL || process.env.ADMIN_ALERT_EMAIL)].filter(Boolean);
