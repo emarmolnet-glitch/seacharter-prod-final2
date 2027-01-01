@@ -3811,7 +3811,7 @@
             background-color: transparent !important;
         }
 
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):not(#footer-map-inputs-toggle):not(.footer-dock-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *, #seacharter-register-modal, #seacharter-register-modal *)),
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not([class*="lnd-cta-"]):not([class*="pf-cta-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):not(#footer-map-inputs-toggle):not(.footer-dock-pill):where(:not(#broker-desk-root, #broker-desk-root *, #live-negotiation-drawer-root, #live-negotiation-drawer-root *, #post-fixture-drawer-root, #post-fixture-drawer-root *, #global-view-mode-switch, #global-view-mode-switch *, #seacharter-register-modal, #seacharter-register-modal *)),
         .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary:where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
         .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)),
         .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)) {
@@ -3822,7 +3822,7 @@
             text-shadow: none !important;
         }
 
-        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):not(#footer-map-inputs-toggle):not(.footer-dock-pill):where(:not(#broker-desk-root, #broker-desk-root *, #global-view-mode-switch, #global-view-mode-switch *, #seacharter-register-modal, #seacharter-register-modal *)):hover,
+        .theme-light button:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):not([class*="lnd-cta-"]):not([class*="pf-cta-"]):not(#footer-cerebro-toggle):not(.footer-cerebro-pill):not(#footer-map-inputs-toggle):not(.footer-dock-pill):where(:not(#broker-desk-root, #broker-desk-root *, #live-negotiation-drawer-root, #live-negotiation-drawer-root *, #post-fixture-drawer-root, #post-fixture-drawer-root *, #global-view-mode-switch, #global-view-mode-switch *, #seacharter-register-modal, #seacharter-register-modal *)):hover,
         .theme-light a:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]).btn-action-primary:where(:not(#seacharter-register-modal, #seacharter-register-modal *)):hover,
         .theme-light .btn-action-primary:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)):hover,
         .theme-light .tab-btn:not([data-solid-action="true"]):not([class*="sc-btn-solid-"]):where(:not(#seacharter-register-modal, #seacharter-register-modal *)):hover {
@@ -93578,6 +93578,100 @@ window.actualizarGrabCapacityVisibility = function() {
     .sc-btn-solid-blue *,
     [data-solid-action="true"] span,
     [data-solid-action="true"] * {
+        color: #ffffff !important;
+    }
+
+    /* Definitive protection for Live Negotiation and Post-Fixture Laytime CTA buttons */
+    body.theme-light .lnd-cta-blue, body.theme-light .pf-cta-blue, .theme-light .lnd-cta-blue, .theme-light .pf-cta-blue, .lnd-cta-blue, .pf-cta-blue {
+        background: #2563eb !important;
+        background-color: #2563eb !important;
+        background-image: none !important;
+        border-color: #1d4ed8 !important;
+        color: #ffffff !important;
+    }
+    body.theme-light .lnd-cta-blue:hover, body.theme-light .pf-cta-blue:hover, .theme-light .lnd-cta-blue:hover, .theme-light .pf-cta-blue:hover, .lnd-cta-blue:hover, .pf-cta-blue:hover {
+        background: #1d4ed8 !important;
+        background-color: #1d4ed8 !important;
+        background-image: none !important;
+    }
+    body.theme-light .lnd-cta-emerald, body.theme-light .pf-cta-emerald, .theme-light .lnd-cta-emerald, .theme-light .pf-cta-emerald, .lnd-cta-emerald, .pf-cta-emerald {
+        background: #059669 !important;
+        background-color: #059669 !important;
+        background-image: none !important;
+        border-color: #047857 !important;
+        color: #ffffff !important;
+    }
+    body.theme-light .lnd-cta-emerald:hover, body.theme-light .pf-cta-emerald:hover, .theme-light .lnd-cta-emerald:hover, .theme-light .pf-cta-emerald:hover, .lnd-cta-emerald:hover, .pf-cta-emerald:hover {
+        background: #047857 !important;
+        background-color: #047857 !important;
+        background-image: none !important;
+    }
+    body.theme-light .lnd-cta-amber, body.theme-light .pf-cta-amber, .theme-light .lnd-cta-amber, .theme-light .pf-cta-amber, .lnd-cta-amber, .pf-cta-amber {
+        background: #d97706 !important;
+        background-color: #d97706 !important;
+        background-image: none !important;
+        border-color: #b45309 !important;
+        color: #ffffff !important;
+    }
+    body.theme-light .lnd-cta-amber:hover, body.theme-light .pf-cta-amber:hover, .theme-light .lnd-cta-amber:hover, .theme-light .pf-cta-amber:hover, .lnd-cta-amber:hover, .pf-cta-amber:hover {
+        background: #b45309 !important;
+        background-color: #b45309 !important;
+        background-image: none !important;
+    }
+    body.theme-light .lnd-cta-purple, .theme-light .lnd-cta-purple, .lnd-cta-purple {
+        background: #9333ea !important;
+        background-color: #9333ea !important;
+        background-image: none !important;
+        border-color: #7e22ce !important;
+        color: #ffffff !important;
+    }
+    body.theme-light .lnd-cta-purple:hover, .theme-light .lnd-cta-purple:hover, .lnd-cta-purple:hover {
+        background: #7e22ce !important;
+        background-color: #7e22ce !important;
+        background-image: none !important;
+    }
+    body.theme-light .lnd-cta-rose, body.theme-light .pf-cta-rose, .theme-light .lnd-cta-rose, .theme-light .pf-cta-rose, .lnd-cta-rose, .pf-cta-rose {
+        background: #e11d48 !important;
+        background-color: #e11d48 !important;
+        background-image: none !important;
+        border-color: #be123c !important;
+        color: #ffffff !important;
+    }
+    body.theme-light .lnd-cta-rose:hover, body.theme-light .pf-cta-rose:hover, .theme-light .lnd-cta-rose:hover, .theme-light .pf-cta-rose:hover, .lnd-cta-rose:hover, .pf-cta-rose:hover {
+        background: #be123c !important;
+        background-color: #be123c !important;
+        background-image: none !important;
+    }
+    body.theme-light .lnd-cta-slate, body.theme-light .pf-cta-slate, .theme-light .lnd-cta-slate, .theme-light .pf-cta-slate, .lnd-cta-slate, .pf-cta-slate {
+        background: #475569 !important;
+        background-color: #475569 !important;
+        background-image: none !important;
+        border-color: #334155 !important;
+        color: #ffffff !important;
+    }
+    body.theme-light .lnd-cta-slate:hover, body.theme-light .pf-cta-slate:hover, .theme-light .lnd-cta-slate:hover, .theme-light .pf-cta-slate:hover, .lnd-cta-slate:hover, .pf-cta-slate:hover {
+        background: #334155 !important;
+        background-color: #334155 !important;
+        background-image: none !important;
+    }
+    body.theme-light .lnd-cta-blue *, body.theme-light .pf-cta-blue *,
+    body.theme-light .lnd-cta-emerald *, body.theme-light .pf-cta-emerald *,
+    body.theme-light .lnd-cta-amber *, body.theme-light .pf-cta-amber *,
+    body.theme-light .lnd-cta-purple *,
+    body.theme-light .lnd-cta-rose *, body.theme-light .pf-cta-rose *,
+    body.theme-light .lnd-cta-slate *, body.theme-light .pf-cta-slate *,
+    .theme-light .lnd-cta-blue *, .theme-light .pf-cta-blue *,
+    .theme-light .lnd-cta-emerald *, .theme-light .pf-cta-emerald *,
+    .theme-light .lnd-cta-amber *, .theme-light .pf-cta-amber *,
+    .theme-light .lnd-cta-purple *,
+    .theme-light .lnd-cta-rose *, .theme-light .pf-cta-rose *,
+    .theme-light .lnd-cta-slate *, .theme-light .pf-cta-slate *,
+    .lnd-cta-blue *, .pf-cta-blue *,
+    .lnd-cta-emerald *, .pf-cta-emerald *,
+    .lnd-cta-amber *, .pf-cta-amber *,
+    .lnd-cta-purple *,
+    .lnd-cta-rose *, .pf-cta-rose *,
+    .lnd-cta-slate *, .pf-cta-slate * {
         color: #ffffff !important;
     }
 
