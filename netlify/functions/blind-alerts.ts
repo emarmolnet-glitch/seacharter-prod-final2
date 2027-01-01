@@ -1,6 +1,6 @@
 import type { Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
-import { extractOwnerSession } from './_shared/owner-auth-helper.js';
+import { extractOwnerSession, requireSessionForEndpoint } from './_shared/owner-auth-helper.js';
 import {
   ensureBlindAlertsTable,
   sanitizeBlindText,
@@ -43,13 +43,14 @@ export default async function handler(request: Request, context: Context) {
     return new Response(null, { status: 204, headers: cors });
   }
 
-  const session = await extractOwnerSession(request).catch(() => null);
-  if (!session) {
+  const auth = await requireSessionForEndpoint(request);
+  if (!auth.ok) {
     return new Response(
       JSON.stringify({ success: false, error: 'Autenticación requerida. (401 Unauthorized)' }),
       { status: 401, headers: cors }
     );
   }
+  const session = auth.session!;
 
   // x-role solo puede sobreescribir la sesión de un SUPER_ADMIN. userRole se comparte entre GET y POST.
   const headerRole = request.headers.get('x-role');

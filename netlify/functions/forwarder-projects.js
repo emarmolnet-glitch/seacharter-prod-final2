@@ -310,12 +310,43 @@ function extractConsolidatedLandValues(data) {
   return { totalCost, totalSale, trucksNeeded };
 }
 
+function buildRequestFromEvent(event) {
+  const headers = new Headers(event.headers || {});
+  const host = headers.get('host') || 'localhost';
+  const qs = event.queryStringParameters ? '?' + new URLSearchParams(event.queryStringParameters).toString() : '';
+  const url = `https://${host}${event.path || '/.netlify/functions/forwarder-projects'}${qs}`;
+  return new Request(url, {
+    method: event.httpMethod || 'GET',
+    headers,
+  });
+}
+
+async function checkForwarderAuth(event) {
+  const req = buildRequestFromEvent(event);
+  const { requireSessionForEndpoint } = await import('./_shared/owner-auth-helper.js');
+  return requireSessionForEndpoint(req);
+}
+
 exports.handler = async (event) => {
   const { httpMethod, body } = event;
 
   // 0. Interceptar peticiones OPTIONS (CORS preflight)
   if (httpMethod === 'OPTIONS') {
     return { statusCode: 204, headers: CORS_HEADERS, body: '' };
+  }
+
+  // 0.1 Exigir sesión autenticada con resolución estática
+  const auth = await checkForwarderAuth(event);
+  if (!auth.ok) {
+    return {
+      statusCode: auth.status || 401,
+      headers: {
+        ...CORS_HEADERS,
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+      },
+      body: JSON.stringify({ success: false, error: 'Autenticación requerida.' }),
+    };
   }
 
   try {
@@ -827,3 +858,4 @@ exports.handler = async (event) => {
     };
   }
 };
+

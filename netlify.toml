@@ -161,6 +161,66 @@
   force = true
 
 [[redirects]]
+  from = "/api/broker-contacts"
+  to = "/.netlify/functions/broker-contacts"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/broker-contacts/*"
+  to = "/.netlify/functions/broker-contacts/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/broker-open-positions"
+  to = "/.netlify/functions/broker-open-positions"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/broker-open-positions/*"
+  to = "/.netlify/functions/broker-open-positions/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/madre-events"
+  to = "/.netlify/functions/madre-events"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/madre-events/*"
+  to = "/.netlify/functions/madre-events/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/inquiries"
+  to = "/.netlify/functions/inquiries"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/inquiries/*"
+  to = "/.netlify/functions/inquiries/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/forwarder-projects"
+  to = "/.netlify/functions/forwarder-projects"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/forwarder-projects/*"
+  to = "/.netlify/functions/forwarder-projects/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/quote-invite"
   to = "/quote-invite.html"
   status = 200

@@ -1,7 +1,7 @@
 import type { Config, Context } from '@netlify/functions';
 import crypto from 'node:crypto';
 import { getPool } from '../../db/index.js';
-import { authenticateOwnerRequest, checkTenantAccess, resolveEffectiveOrgId } from './_shared/owner-auth-helper.js';
+import { authenticateOwnerRequest, checkTenantAccess, resolveEffectiveOrgId, requireSessionForEndpoint } from './_shared/owner-auth-helper.js';
 import { resolveRequestLang, tBackend } from './_shared/backend-i18n.js';
 import { buildSanitizedMandateProof, isDefinitiveRecapFinalized } from './lib/mandateProofZeroLeak.mjs';
 
@@ -242,12 +242,12 @@ export default async (request: Request, context: Context) => {
   let lang = resolveRequestLang(request);
   const t = (msg: string) => tBackend(msg, lang);
 
-  const auth = await authenticateOwnerRequest(request);
-  if (!auth.session) {
-    return Response.json({ success: false, error: t(auth.error) }, { status: auth.status });
+  const auth = await requireSessionForEndpoint(request);
+  if (!auth.ok) {
+    return auth.response!;
   }
 
-  const session = auth.session;
+  const session = auth.session!;
   const pool = getPool();
   const url = new URL(request.url);
 
@@ -605,12 +605,12 @@ export default async (request: Request, context: Context) => {
         url.searchParams.get('channel') === 'broker' ||
         url.searchParams.get('target_channel')?.toLowerCase() === 'broker' ||
         url.searchParams.get('for_broker') === '1' ||
-        url.searchParams.get('for_broker') === 'true' ||
-        request.headers.get('x-role')?.toUpperCase() === 'BROKER';
+        url.searchParams.get('for_broker') === 'true';
 
-      // NUNCA permitas que un usuario cuya sesión verificada sea OWNER se eleve a BROKER o SHIPPER
-      const isBrokerViewer = canActAsBroker && (isRealBroker || wantsBroker);
-      const isOwnerViewer = !isBrokerViewer && (isOwnerSession || !isRealBroker);
+      // Supervisión multi-mesa: solo SUPER_ADMIN puede alternar vista mediante ?viewer=broker / ?channel=broker.
+      // Para BROKER, OWNER y CHARTERER la vista sale exclusivamente de session.role (cero escalada).
+      const isBrokerViewer = isRealBroker || (isSuperAdmin && wantsBroker);
+      const isOwnerViewer = !isBrokerViewer && (isOwnerSession || (isSuperAdmin && !wantsBroker));
       const queryOrg = url.searchParams.get('organization_id')?.trim();
       const hasExplicitOrg = Boolean(queryOrg && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(queryOrg));
       const effectiveOrgId = resolveEffectiveOrgId(request, session);

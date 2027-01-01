@@ -1,7 +1,7 @@
 import type { Config, Context } from '@netlify/functions';
 import crypto from 'node:crypto';
 import { getPool } from '../../db/index.js';
-import { authenticateOwnerRequest } from './_shared/owner-auth-helper.js';
+import { authenticateOwnerRequest, requireSessionForEndpoint } from './_shared/owner-auth-helper.js';
 
 export const config: Config = {
   path: ['/api/broker-private-orders', '/.netlify/functions/broker-private-orders'],
@@ -137,24 +137,17 @@ export default async (request: Request, context: Context) => {
     ALTER TABLE broker_private_orders ADD COLUMN IF NOT EXISTS mandate_doc_size integer;
   `).catch(() => {});
 
-  // Resolver sesión autenticada o exigir brokerUserId obligatorio
-  const auth = await authenticateOwnerRequest(request).catch(() => ({ session: null }));
-  const session = auth?.session;
-  const isSuperAdmin = session?.role === 'SUPER_ADMIN' || session?.role === 'ADMIN';
-
-  const queryUserId = url.searchParams.get('brokerUserId') ||
-    url.searchParams.get('broker_user_id') ||
-    request.headers.get('x-user-id') ||
-    null;
-
-  const effectiveBrokerUserId = session?.userId || queryUserId;
-
-  if (!effectiveBrokerUserId && !isSuperAdmin) {
-    return Response.json({
-      success: false,
-      error: 'Autenticación requerida: debe proporcionar una sesión válida o brokerUserId (HTTP 401 Unauthorized).'
-    }, { status: 401, headers: CORS_HEADERS });
+  // Exigir sesión autenticada con roles permitidos: BROKER, ADMIN, SUPER_ADMIN
+  const auth = await requireSessionForEndpoint(request, {
+    allowedRoles: ['BROKER', 'ADMIN', 'SUPER_ADMIN'],
+  });
+  if (!auth.ok) {
+    return auth.response!;
   }
+
+  const session = auth.session!;
+  const isSuperAdmin = auth.isSuperUser;
+  const effectiveBrokerUserId = auth.effectiveBrokerUserId;
 
   try {
     // ------------------------------------------------------------------------
@@ -200,7 +193,7 @@ export default async (request: Request, context: Context) => {
 
       const orderBrokerUserId = isSuperAdmin && (body.broker_user_id || body.brokerUserId)
         ? (body.broker_user_id || body.brokerUserId)
-        : (body.broker_user_id || body.brokerUserId || effectiveBrokerUserId);
+        : auth.effectiveUserId;
 
       if (!orderBrokerUserId) {
         return Response.json({
