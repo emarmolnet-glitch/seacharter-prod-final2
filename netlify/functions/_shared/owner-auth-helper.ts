@@ -690,3 +690,145 @@ export function resolveEffectiveOrgId(request: Request, session: OwnerSessionCon
   // For OWNER or when no valid override:
   return session.organizationId;
 }
+
+export interface RequireSessionOptions {
+  allowedRoles?: Array<'SUPER_ADMIN' | 'ADMIN' | 'OWNER' | 'CHARTERER' | 'BROKER' | string>;
+  strict?: boolean;
+}
+
+export interface RequireSessionResult {
+  ok: boolean;
+  status: number;
+  session: OwnerSessionContext | null;
+  effectiveUserId: string;
+  effectiveRole: string;
+  effectiveOrgId: string;
+  effectiveBrokerUserId: string;
+  isSuperUser: boolean;
+  response?: Response;
+}
+
+/**
+ * Compact, strict authorization helper for direct business endpoints.
+ * - If invalid/expired scp1. token: always returns 401 (never degrades).
+ * - If no session: returns 401 when ALLOW_ANONYMOUS_DEMO_SESSION=false or ALLOW_LEGACY_SESSION_AUTH=false.
+ * - If valid session: identity comes exclusively from session.
+ *   Parameters like brokerUserId, userId, x-user-id, x-role, viewer cannot spoof or escalate role.
+ *   Only ADMIN / SUPER_ADMIN can supervise another brokerUserId.
+ * - If allowedRoles is passed, verifies effective role or returns 403.
+ */
+export async function requireSessionForEndpoint(
+  request: Request,
+  options?: RequireSessionOptions
+): Promise<RequireSessionResult> {
+  const flags = getAuthTransitionFlags();
+  const signedToken = findSignedSessionToken(request);
+  const verified = signedToken ? verifySessionToken(signedToken) : null;
+
+  // Si hay token scp1. inválido/caducado: devuelve siempre 401 (nunca degrada)
+  if (signedToken && (!verified || !verified.ok)) {
+    return {
+      ok: false,
+      status: 401,
+      session: null,
+      effectiveUserId: '',
+      effectiveRole: '',
+      effectiveOrgId: '',
+      effectiveBrokerUserId: '',
+      isSuperUser: false,
+      response: Response.json(
+        { success: false, error: 'Autenticación requerida. Token de sesión inválido o expirado (HTTP 401 Unauthorized).' },
+        {
+          status: 401,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store, no-cache, must-revalidate',
+          },
+        }
+      ),
+    };
+  }
+
+  const session = await extractOwnerSession(request);
+
+  // Si NO hay sesión válida:
+  if (!session || (options?.strict && session.authMode === 'demo_fallback')) {
+    return {
+      ok: false,
+      status: 401,
+      session: null,
+      effectiveUserId: '',
+      effectiveRole: '',
+      effectiveOrgId: '',
+      effectiveBrokerUserId: '',
+      isSuperUser: false,
+      response: Response.json(
+        { success: false, error: 'Autenticación requerida.' },
+        {
+          status: 401,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Cache-Control': 'no-store, no-cache, must-revalidate',
+          },
+        }
+      ),
+    };
+  }
+
+  const isSuperUser =
+    session.role === 'SUPER_ADMIN' ||
+    (session.role as string) === 'ADMIN' ||
+    session.orgType === 'ADMIN';
+
+  const url = new URL(request.url);
+  const requestedBrokerUserId =
+    url.searchParams.get('brokerUserId')?.trim() ||
+    url.searchParams.get('broker_user_id')?.trim() ||
+    '';
+
+  const effectiveUserId = session.userId;
+  const effectiveRole = session.role;
+  const effectiveOrgId = session.organizationId;
+  // Anti-IDOR: solo SUPER_ADMIN / ADMIN pueden inspeccionar otro brokerUserId
+  const effectiveBrokerUserId =
+    isSuperUser && requestedBrokerUserId ? requestedBrokerUserId : session.userId;
+
+  // Si se pasan allowedRoles, devuelve 403 si el rol efectivo de la sesión no está permitido
+  if (options?.allowedRoles && options.allowedRoles.length > 0) {
+    const allowedUpper = options.allowedRoles.map((r) => r.toUpperCase());
+    const isAllowed = isSuperUser || allowedUpper.includes(effectiveRole.toUpperCase());
+    if (!isAllowed) {
+      return {
+        ok: false,
+        status: 403,
+        session,
+        effectiveUserId,
+        effectiveRole,
+        effectiveOrgId,
+        effectiveBrokerUserId,
+        isSuperUser,
+        response: Response.json(
+          { success: false, error: 'Acceso denegado: rol no autorizado (HTTP 403 Forbidden).' },
+          {
+            status: 403,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'no-store, no-cache, must-revalidate',
+            },
+          }
+        ),
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    status: 200,
+    session,
+    effectiveUserId,
+    effectiveRole,
+    effectiveOrgId,
+    effectiveBrokerUserId,
+    isSuperUser,
+  };
+}

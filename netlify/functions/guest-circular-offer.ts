@@ -2,6 +2,7 @@ import type { Context } from '@netlify/functions';
 import crypto from 'crypto';
 import { getPool } from '../../db/index.js';
 import { ensureCircularOffersTable } from './_shared/circular-offers-db.js';
+import { requireSessionForEndpoint } from './_shared/owner-auth-helper.js';
 
 const CORS_HEADERS = {
   'Content-Type': 'application/json',
@@ -234,16 +235,11 @@ export default async function handler(req: Request, _context: Context): Promise<
   // ---------------------------------------------------------------------------
   const scope = url.searchParams.get('scope');
   if (req.method === 'GET' && scope === 'broker') {
-    const role = (req.headers.get('x-role') || '').trim().toUpperCase();
-    const userId = (req.headers.get('x-user-id') || '').trim();
-    const authHeader = req.headers.get('authorization') || '';
-
-    // Verify broker authorization
-    if (role !== 'BROKER' && !userId && !authHeader) {
-      return Response.json(
-        { ok: false, error: 'Acceso no autorizado. Se requiere rol de bróker.' },
-        { status: 401, headers: CORS_HEADERS }
-      );
+    const auth = await requireSessionForEndpoint(req, {
+      allowedRoles: ['BROKER', 'ADMIN', 'SUPER_ADMIN'],
+    });
+    if (!auth.ok) {
+      return auth.response!;
     }
 
     try {
@@ -418,13 +414,11 @@ export default async function handler(req: Request, _context: Context): Promise<
     // Operation 3D: MANUAL_REGISTER by broker
     // -------------------------------------------------------------------------
     if (body.action === 'MANUAL_REGISTER') {
-      const role = (req.headers.get('x-role') || '').trim().toUpperCase();
-      const userId = (req.headers.get('x-user-id') || '').trim();
-      if (role !== 'BROKER' && !userId) {
-        return Response.json(
-          { ok: false, error: 'Acceso no autorizado para registro manual.' },
-          { status: 401, headers: CORS_HEADERS }
-        );
+      const auth = await requireSessionForEndpoint(req, {
+        allowedRoles: ['BROKER', 'ADMIN', 'SUPER_ADMIN'],
+      });
+      if (!auth.ok) {
+        return auth.response!;
       }
 
       const shipownerName = String(body.shipownerName || body.shipowner_name || '').trim();

@@ -4,6 +4,7 @@ import { getPool } from '../../db/index.js';
 import { buildSanitizedMandateProof, isMandateRowVerified } from './lib/mandateProofZeroLeak.mjs';
 import { emitReputationEvent } from './_shared/databridge-reputation.js';
 import { normalizeLanguageCode, appendLangToUrl, buildOnSubsConfirmationEmail } from './_shared/email-templates.js';
+import { requireSessionForEndpoint } from './_shared/owner-auth-helper.js';
 
 function escapeHtml(str: string | null | undefined): string {
   if (!str) return '';
@@ -30,6 +31,14 @@ export default async (request: Request, _context: Context) => {
 
   const pool = getPool();
   const url = new URL(request.url);
+
+  const auth = await requireSessionForEndpoint(request, {
+    allowedRoles: ['BROKER', 'ADMIN', 'SUPER_ADMIN', 'CHARTERER', 'OWNER'],
+  });
+  if (!auth.ok) {
+    return auth.response!;
+  }
+
   const apiOrigin = process.env.DATABRIDGE_API_URL || process.env.DATABRIDGE_ORIGIN || process.env.DATA_BRIDGE_PROXY_ORIGIN || 'https://calm-shortbread-55bcfc.netlify.app';
   const apiKey = process.env.DATABRIDGE_API_KEY || '';
 
@@ -70,11 +79,7 @@ export default async (request: Request, _context: Context) => {
     // For BROKER / ADMIN users or desk query, include broker's own rows PLUS incoming Magic Link guest offers
     // (cargo_source = 'GUEST_INVITE' OR broker_user_id IN ('DataBridge CRM', 'GUEST_INVITE', 'system')).
     // This ensures existing offer id=256 (OFF-256, expediente_id='86', broker_user_id='DataBridge CRM') is returned.
-    const brokerUserIdParam =
-      url.searchParams.get('brokerUserId') ||
-      url.searchParams.get('broker_user_id') ||
-      request.headers.get('x-user-id') ||
-      '';
+    const brokerUserIdParam = auth.effectiveBrokerUserId;
     const chartererCargoIdParam = url.searchParams.get('chartererCargoId');
 
     try {
@@ -400,6 +405,13 @@ export default async (request: Request, _context: Context) => {
   // POST / PATCH / DELETE: Proxy to upstream DataBridge & update local table
   // --------------------------------------------------------------------------
   try {
+    const writeAuth = await requireSessionForEndpoint(request, {
+      allowedRoles: ['BROKER', 'ADMIN', 'SUPER_ADMIN'],
+    });
+    if (!writeAuth.ok) {
+      return writeAuth.response!;
+    }
+
     const rawBody = await request.text();
     let bodyJson: any = {};
     try {
@@ -415,12 +427,7 @@ export default async (request: Request, _context: Context) => {
         return Response.json({ success: false, ok: false, error: 'ID de expediente obligatorio.' }, { status: 400, headers });
       }
 
-      const callerRole = (
-        request.headers.get('x-role') ||
-        bodyJson.role ||
-        bodyJson.user_role ||
-        'BROKER'
-      ).trim().toUpperCase();
+      const callerRole = writeAuth.effectiveRole.toUpperCase();
 
       const allowedRoles = ['BROKER', 'ADMIN', 'SUPER_ADMIN'];
       if (!allowedRoles.includes(callerRole)) {
@@ -651,12 +658,7 @@ export default async (request: Request, _context: Context) => {
         return Response.json({ success: false, error: 'Fixture ID is required' }, { status: 400, headers });
       }
 
-      const callerRole = (
-        request.headers.get('x-role') ||
-        bodyJson.role ||
-        bodyJson.user_role ||
-        'BROKER'
-      ).trim().toUpperCase();
+      const callerRole = writeAuth.effectiveRole.toUpperCase();
 
       const allowedRoles = ['BROKER', 'ADMIN', 'SUPER_ADMIN'];
       if (!allowedRoles.includes(callerRole)) {
@@ -674,12 +676,7 @@ export default async (request: Request, _context: Context) => {
         await pool.query(`ALTER TABLE broker_fixtures ADD COLUMN IF NOT EXISTS nda_unlocked_at timestamp with time zone;`);
       } catch (_) {}
 
-      const callerUserId = (
-        request.headers.get('x-user-id') ||
-        bodyJson.broker_user_id ||
-        url.searchParams.get('broker_user_id') ||
-        ''
-      ).trim();
+      const callerUserId = writeAuth.effectiveBrokerUserId;
 
       // Look up local fixture
       let localFixture: any = null;

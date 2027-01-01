@@ -68,6 +68,39 @@ export default async (request: Request, _context: Context) => {
 
   try {
     // ------------------------------------------------------------------------
+    // POST / GET /api/v1/owner/auth/logout -> Clear auth cookies (HttpOnly, Max-Age=0)
+    // ------------------------------------------------------------------------
+    const isLogoutPath = url.pathname.toLowerCase().endsWith('/logout') ||
+      url.searchParams.get('action')?.toLowerCase() === 'logout';
+    if (isLogoutPath && (request.method === 'POST' || request.method === 'GET')) {
+      const isHttps =
+        url.protocol === 'https:' ||
+        (request.headers.get('x-forwarded-proto') || '').split(',')[0].trim() === 'https';
+      const secureFlag = isHttps ? '; Secure' : '';
+
+      const clearCookie1 = `seacharter_user_id=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax${secureFlag}`;
+      const clearCookie2 = `owner_user_id=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax${secureFlag}`;
+
+      const resHeaders = new Headers({
+        'Access-Control-Allow-Origin': '*',
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        'Pragma': 'no-cache',
+        'Expires': '0',
+      });
+      resHeaders.append('Set-Cookie', clearCookie1);
+      resHeaders.append('Set-Cookie', clearCookie2);
+
+      return Response.json({
+        success: true,
+        message: 'Sesión cerrada con éxito.'
+      }, {
+        status: 200,
+        headers: resHeaders,
+      });
+    }
+
+    // ------------------------------------------------------------------------
     // GET /api/v1/owner/auth/me -> Returns current user, org & subscription
     // ------------------------------------------------------------------------
     if (request.method === 'GET') {
@@ -165,21 +198,6 @@ export default async (request: Request, _context: Context) => {
         }
       }, {
         headers: { 'Access-Control-Allow-Origin': '*' }
-      });
-    }
-
-    // ------------------------------------------------------------------------
-    // POST /api/v1/owner/auth/logout -> Clear auth cookie
-    // ------------------------------------------------------------------------
-    if (request.method === 'POST' && url.pathname.toLowerCase().endsWith('/logout')) {
-      return Response.json({
-        success: true,
-        message: 'Sesión cerrada con éxito.'
-      }, {
-        headers: {
-          'Access-Control-Allow-Origin': '*',
-          'Set-Cookie': 'seacharter_user_id=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax',
-        }
       });
     }
 

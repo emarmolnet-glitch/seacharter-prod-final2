@@ -1,6 +1,6 @@
 import type { Config } from "@netlify/functions";
 import { getPool } from "../../db/index.js";
-import { extractOwnerSession } from "./_shared/owner-auth-helper.js";
+import { extractOwnerSession, requireSessionForEndpoint } from "./_shared/owner-auth-helper.js";
 
 const headers = {
   "content-type": "application/json; charset=utf-8",
@@ -313,10 +313,14 @@ export default async function handler(request: Request) {
     return Response.json({ success: false, error: "Method not allowed" }, { status: 405, headers });
   }
 
-  // Multi-tenant check: CHARTERER is strictly forbidden
-  const authSession = await extractOwnerSession(request).catch(() => null);
-  const role = (request.headers.get("x-role") || "").trim().toUpperCase();
-  if (authSession?.role === "CHARTERER" || role === "CHARTERER") {
+  // Multi-tenant check: requires authenticated session; CHARTERER is strictly forbidden
+  const auth = await requireSessionForEndpoint(request, {
+    allowedRoles: ['BROKER', 'ADMIN', 'SUPER_ADMIN', 'OWNER'],
+  });
+  if (!auth.ok) {
+    return auth.response!;
+  }
+  if (auth.effectiveRole === "CHARTERER") {
     return Response.json(
       { success: false, error: "Acceso denegado. El rol Fletador (CHARTERER) no tiene acceso al directorio de agentes portuarios (HTTP 403 Forbidden)." },
       { status: 403, headers }
