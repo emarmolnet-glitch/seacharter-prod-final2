@@ -20,6 +20,7 @@ export const MADRE_EVENTS_ENDPOINT = "https://calm-shortbread-55bcfc.netlify.app
 export const MADRE_EVENTS_FALLBACK_ENDPOINT = "/.netlify/functions/madre-events";
 
 import { getActiveMadreModuleSnapshot } from './madreModuleSnapshot.js';
+import { isAuthEventAuthenticated } from './sessionGuard.mjs';
 
 // Estado interno del puente proactivo
 let lastEvaluatedHash = "";
@@ -853,6 +854,14 @@ export function obtenerSesionRolActivo() {
       return window.__madreRadarSessionOverride;
     }
 
+    // Guardia de sesión: si no hay sesión autenticada confirmada, no activar radar
+    const isConfirmed = typeof window.hasConfirmedSession === 'function'
+      ? window.hasConfirmedSession()
+      : Boolean(window.currentUser?.id || window.__seacharter_session_confirmed);
+    if (!isConfirmed) {
+      return null;
+    }
+
     let rawRole = '';
     if (typeof window.getGlobalViewMode === 'function') {
       rawRole = window.getGlobalViewMode();
@@ -1623,10 +1632,20 @@ if (typeof window !== 'undefined') {
 // Sincronización reactiva con login / logout
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   try {
-    window.addEventListener('seacharter:auth-changed', () => {
-      sessionStartedAt = Date.now();
-      isInitialHydration = true;
-      hasCompletedInitialSync = false;
+    window.addEventListener('seacharter:auth-changed', (e) => {
+      const isAuthenticated = typeof window !== 'undefined' && typeof window.isAuthEventAuthenticated === 'function'
+        ? window.isAuthEventAuthenticated(e)
+        : isAuthEventAuthenticated(e);
+      if (!isAuthenticated) {
+        detenerRadarComercialMadre();
+      } else {
+        sessionStartedAt = Date.now();
+        isInitialHydration = true;
+        hasCompletedInitialSync = false;
+        if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+          iniciarRadarComercialMadre();
+        }
+      }
     });
   } catch (_) {}
 }

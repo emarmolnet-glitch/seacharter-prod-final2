@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { isAuthEventAuthenticated } from '../utils/sessionGuard.mjs';
 import { getApiUrl } from '../utils/apiConfig.js';
 import { parsePackingList } from '../utils/packingListParser.js';
 import AgenteProyectosWidget from './AgenteProyectosWidget';
@@ -1739,8 +1740,37 @@ export function ForwarderWorkspace() {
       setIsLoading(true);
       setError(null);
     }
+    // Guardia de sesión: si no hay sesión confirmada, no lanzar fetch y devolver lista vacía limpia
+    if (typeof window !== 'undefined') {
+      const isConfirmed = typeof window.hasConfirmedSession === 'function'
+        ? window.hasConfirmedSession()
+        : Boolean(window.currentUser?.id || window.__seacharter_session_confirmed);
+      if (!isConfirmed) {
+        setProjects([]);
+        setError(null);
+        if (!silent) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
+        return [];
+      }
+    }
     try {
-      const res = await fetch(getApiUrl('/.netlify/functions/forwarder-projects'), { method: 'GET', headers: { Accept: 'application/json' } });
+      const res = await fetch(getApiUrl('/.netlify/functions/forwarder-projects'), {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        credentials: 'same-origin',
+      });
+      if (res.status === 401) {
+        // En forwarder-projects, si por condición de carrera llega un 401, resuelve silenciosamente en lista vacía
+        setProjects([]);
+        setError(null);
+        if (!silent) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
+        return [];
+      }
       if (!res.ok) {
         throw new Error('No se pudo sincronizar la lista de proyectos. Verifica la conexión.');
       }
@@ -1889,7 +1919,25 @@ export function ForwarderWorkspace() {
     }
   }, [referenciaActivaGlobal]);
 
-  useEffect(() => { fetchProjects(); }, []);
+  useEffect(() => {
+    fetchProjects();
+    const handleAuthChanged = (e) => {
+      const isAuthenticated = typeof window !== 'undefined' && typeof window.isAuthEventAuthenticated === 'function'
+        ? window.isAuthEventAuthenticated(e)
+        : isAuthEventAuthenticated(e);
+      if (isAuthenticated) {
+        fetchProjects({ silent: true });
+      } else {
+        setProjects([]);
+        setActiveProject(null);
+        setError(null);
+      }
+    };
+    window.addEventListener('seacharter:auth-changed', handleAuthChanged);
+    return () => {
+      window.removeEventListener('seacharter:auth-changed', handleAuthChanged);
+    };
+  }, []);
 
   useEffect(() => {
     if (!activeProject) {

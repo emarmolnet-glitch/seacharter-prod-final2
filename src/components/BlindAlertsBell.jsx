@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { isAuthEventAuthenticated } from '../utils/sessionGuard.mjs';
 import { createPortal } from 'react-dom';
 import { useCommercialPortalLang, tPortal } from '../i18n/commercialPortalI18n.mjs';
 import {
@@ -98,10 +99,24 @@ export default function BlindAlertsBell({ userRole = 'BROKER', onSelectAlert }) 
     [userRole, lang]
   );
 
-  // Initial load on mount
+  // Initial load on mount & reactive sync with auth
   useEffect(() => {
     loadAlerts(false);
-  }, [userRole]);
+    const handleAuthChanged = (e) => {
+      const isAuthenticated = typeof window !== 'undefined' && typeof window.isAuthEventAuthenticated === 'function'
+        ? window.isAuthEventAuthenticated(e)
+        : isAuthEventAuthenticated(e);
+      if (isAuthenticated) {
+        loadAlerts(false);
+      } else {
+        setAlerts([]);
+        setUnreadCount(0);
+        setErrorMsg(null);
+      }
+    };
+    window.addEventListener('seacharter:auth-changed', handleAuthChanged);
+    return () => window.removeEventListener('seacharter:auth-changed', handleAuthChanged);
+  }, [userRole, loadAlerts]);
 
   // Handle open drawer
   const handleOpen = useCallback(() => {

@@ -8,6 +8,8 @@
  *   - DELETE /api/broker-fixtures
  */
 
+import { hasConfirmedSession } from '../utils/sessionGuard.mjs';
+
 export const DEFAULT_DATA_BRIDGE_ORIGIN = 'https://calm-shortbread-55bcfc.netlify.app';
 
 export function extractOrigin(rawUrl) {
@@ -67,6 +69,9 @@ export function getDataBridgeApiKey() {
 
 export function getActiveBrokerUserId() {
   if (typeof window !== 'undefined') {
+    if (!hasConfirmedSession()) {
+      return '';
+    }
     if (window.currentUser?.id) return String(window.currentUser.id);
     if (window.currentUserId) return String(window.currentUserId);
     if (window.session?.userId) return String(window.session.userId);
@@ -78,6 +83,7 @@ export function getActiveBrokerUserId() {
                      window.sessionStorage.getItem('seacharter_user_id');
       if (stored) return stored.trim();
     } catch (_) {}
+    return '';
   }
   return '1c8db801b-b053-4847-bbc4-edd7d0abbe0e';
 }
@@ -140,6 +146,9 @@ export function buildDataBridgeHeaders(additionalHeaders = {}) {
  * GET /api/broker-match
  */
 export async function fetchBrokerMatch(params = {}) {
+  if (typeof window !== 'undefined' && !hasConfirmedSession()) {
+    return { success: true, matches: [], vessels: [] };
+  }
   const origin = resolveDataBridgeOrigin();
   const brokerUserId = params.brokerUserId || getActiveBrokerUserId();
   const query = new URLSearchParams();
@@ -270,6 +279,9 @@ export const getBrokerMatch = fetchBrokerMatch;
  * GET /api/broker-fixtures?brokerUserId=...
  */
 export async function getBrokerFixtures(brokerUserIdOverride) {
+  if (typeof window !== 'undefined' && !hasConfirmedSession()) {
+    return { success: true, fixtures: [] };
+  }
   const origin = resolveDataBridgeOrigin();
   const brokerUserId = brokerUserIdOverride || getActiveBrokerUserId();
   const url = `${origin}/api/broker-fixtures?brokerUserId=${encodeURIComponent(brokerUserId)}`;
@@ -755,6 +767,9 @@ export async function deleteBrokerFixture(id, brokerUserIdOverride) {
  * Returns: { success, count, counts: { total, favorites, shipowners, charterers, portAgents, coBrokers }, contacts }
  */
 export async function getBrokerContacts(params = {}) {
+  if (typeof window !== 'undefined' && !hasConfirmedSession()) {
+    return { success: true, contacts: [], counts: { total: 0, favorites: 0, shipowners: 0, charterers: 0, portAgents: 0, coBrokers: 0 } };
+  }
   const origin = resolveDataBridgeOrigin();
   const brokerUserId = params.brokerUserId || getActiveBrokerUserId();
   const query = new URLSearchParams();
@@ -1101,6 +1116,9 @@ export function deleteLocalBrokerOrder(brokerUserIdOrOrderId, maybeOrderId) {
  * Fetches active private orders from Neon PostgreSQL via DataBridge.
  */
 export async function fetchBrokerPrivateOrders(brokerUserId) {
+  if (typeof window !== 'undefined' && !hasConfirmedSession()) {
+    return { success: true, orders: [] };
+  }
   const origin = resolveDataBridgeOrigin();
   const effectiveUserId = brokerUserId || getActiveBrokerUserId();
   const query = new URLSearchParams();
@@ -1479,6 +1497,9 @@ export function removeBrokerArchivedFixtureId(fixtureId, brokerUserId) {
  * Fetches open vessels (position lists) from Neon PostgreSQL via DataBridge.
  */
 export async function fetchBrokerOpenPositions(params = {}) {
+  if (typeof window !== 'undefined' && !hasConfirmedSession()) {
+    return { success: true, positions: [] };
+  }
   const origin = resolveDataBridgeOrigin();
   const effectiveUserId = params.brokerUserId || params.broker_user_id || getActiveBrokerUserId();
   const query = new URLSearchParams();
@@ -2630,6 +2651,9 @@ export async function saveBrokerFixtureRecap(recapData = {}) {
 export async function getBrokerFixtureRecaps(options = {}) {
   const origin = resolveDataBridgeOrigin();
   const localList = getLocalBrokerRecaps(options);
+  if (typeof window !== 'undefined' && !hasConfirmedSession()) {
+    return localList;
+  }
 
   try {
     const url = new URL(`${origin}/api/broker-fixtures`);
@@ -2677,6 +2701,9 @@ export async function getBrokerFixtureRecaps(options = {}) {
  * Strict channel isolation: DIRECT_OWNERS cargoes are excluded.
  */
 export async function fetchBrokerMarketCargoes() {
+  if (typeof window !== 'undefined' && !hasConfirmedSession()) {
+    return [];
+  }
   try {
     const res = await fetch(`/api/v1/owner/inquiries?viewer=broker&channel=broker&_ts=${Date.now()}`, {
       headers: { Accept: 'application/json', 'x-role': 'BROKER' },
