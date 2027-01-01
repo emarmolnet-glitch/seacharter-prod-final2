@@ -2273,5 +2273,12 @@ export const FR_DICT = {
   "Incompatible para carga seca": "Incompatible avec cargaison sèche",
   "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca": "Incompatibilité technique : Navire-citerne non compatible avec cargaison sèche",
   "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca.": "Incompatibilité technique : Navire-citerne non compatible avec cargaison sèche.",
+  "Vista Ejecutiva": "Vue Exécutive",
+  "Vista Compacta": "Vue Compacte",
+  "Exportar Laytime PDF": "Exporter Laytime PDF",
+  "📊 Vista Ejecutiva": "📊 Vue Exécutive",
+  "◧ Vista Compacta": "◧ Vue Compacte",
+  "🖨️ Exportar Laytime PDF": "🖨️ Exporter Laytime PDF",
+  "Dashboard & Plancha": "Tableau de Bord & Starie",
 };
 export default FR_DICT;
