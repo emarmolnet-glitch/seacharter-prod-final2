@@ -717,8 +717,14 @@ export function actualizarBadgeSilenciosoMadre(count = 1) {
         madreBtn.appendChild(badge);
       }
       if (badge) {
-        badge.textContent = String(count > 9 ? '9+' : count);
-        badge.style.display = 'flex';
+        const numCount = Number(count) || 0;
+        if (numCount > 0) {
+          badge.textContent = String(numCount > 9 ? '9+' : numCount);
+          badge.style.display = 'flex';
+        } else {
+          badge.textContent = '';
+          badge.style.display = 'none';
+        }
       }
     }
 
@@ -757,6 +763,7 @@ export function ocultarAvisoCabeceraMadre() {
     const badgeEl = document.getElementById('madre-topbar-badge');
     if (badgeEl) {
       badgeEl.style.display = 'none';
+      badgeEl.textContent = '';
     }
   } catch (_) {}
 }

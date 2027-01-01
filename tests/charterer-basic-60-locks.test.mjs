@@ -239,3 +239,354 @@ test('6. body.mode-charterer-60 no oculta superadmin-role-switcher y pol-radar e
     '/api/v1/owner/pol-radar debe declararse ANTES de la regla genérica /api/*'
   );
 });
+
+// ---------------------------------------------------------------------------
+// TEST 7: Ocultación por defecto en CSS de conmutadores y accesos a portales fuera de SUPER_ADMIN
+// ---------------------------------------------------------------------------
+test('7. #global-view-mode-switch y accesos a portal Armador/Cargador ocultos fuera de SUPER_ADMIN', () => {
+  // 1. #global-view-mode-switch y #superadmin-role-switcher ocultos por defecto en CSS
+  assert.match(
+    indexHtml,
+    /#global-view-mode-switch,\s*#superadmin-role-switcher\s*\{[\s\S]*?display:\s*none\s*!important;/,
+    '#global-view-mode-switch y #superadmin-role-switcher deben tener display: none !important por defecto'
+  );
+
+  // 2. Visibles EXCLUSIVAMENTE cuando body tiene .is-superadmin
+  assert.match(
+    indexHtml,
+    /body\.is-superadmin\s+#global-view-mode-switch\s*\{[\s\S]*?display:\s*inline-flex\s*!important;/,
+    'body.is-superadmin debe mostrar #global-view-mode-switch con display: inline-flex !important'
+  );
+  assert.match(
+    indexHtml,
+    /body\.is-superadmin\s+#superadmin-role-switcher:not\(\.hidden\)\s*\{[\s\S]*?display:\s*block\s*!important;/,
+    'body.is-superadmin debe permitir mostrar #superadmin-role-switcher'
+  );
+
+  // 3. Accesos a Portal Armador y Portal Cargador ocultos fuera de superadmin en CSS
+  assert.match(
+    indexHtml,
+    /body:not\(\.is-superadmin\)\s+#tab-btn-owner[\s\S]*?display:\s*none\s*!important;/,
+    'body:not(.is-superadmin) debe ocultar #tab-btn-owner'
+  );
+  assert.match(
+    indexHtml,
+    /body:not\(\.is-superadmin\)\s+#tab-btn-shipper[\s\S]*?display:\s*none\s*!important;/,
+    'body:not(.is-superadmin) debe ocultar #tab-btn-shipper'
+  );
+
+  // 4. En renderPrimaryNavigation() los botones de portal armador y cargador en modo broker solo se añaden si isSuperUser
+  assert.match(
+    indexHtml,
+    /if\s*\(\s*isSuperUser\s*\)\s*\{[\s\S]*?tab-btn-owner[\s\S]*?tab-btn-shipper[\s\S]*?\}/,
+    'renderPrimaryNavigation solo debe insertar tab-btn-owner y tab-btn-shipper para superusuarios'
+  );
+});
+
+// ---------------------------------------------------------------------------
+// TEST 8: Retorno de SUPER_ADMIN desde CHR/OWN a BRK sin sobreescribir rol real
+// ---------------------------------------------------------------------------
+test('8. Retorno de SUPER_ADMIN desde CHR/OWN a BRK sin sobrescribir rol real', () => {
+  // 1. setGlobalViewMode comprueba isRealSuper y actualiza seacharter_view_mode sin alterar rol real
+  assert.match(
+    indexHtml,
+    /function setGlobalViewMode\(mode\)\s*\{[\s\S]*?isRealSuper[\s\S]*?seacharter_view_mode[\s\S]*?window\.globalViewMode = next;/,
+    'setGlobalViewMode debe actualizar seacharter_view_mode sin alterar rol real de superadmin'
+  );
+
+  // 2. Comprobación funcional en simulación: SUPER_ADMIN conmuta entre CHR, OWN y BRK sin quedarse encerrado
+  const mockStorage = new Map();
+  mockStorage.set('seacharter_is_superadmin', 'true');
+  mockStorage.set('seacharter_account_role', 'super_admin');
+  mockStorage.set('seacharter_user_role', 'SUPER_ADMIN');
+
+  let activeViewMode = 'broker';
+  let activeTab = 'BROKER';
+
+  function normalizeMode(v) {
+    if (v === 'charterer') return 'charterer';
+    if (v === 'broker') return 'broker';
+    return 'owner';
+  }
+
+  function isRealSuperAdmin() {
+    return mockStorage.get('seacharter_is_superadmin') === 'true' ||
+           mockStorage.get('seacharter_user_role') === 'SUPER_ADMIN';
+  }
+
+  function setGlobalViewMode(mode) {
+    const next = normalizeMode(mode);
+    const isSuper = isRealSuperAdmin();
+    if (isSuper) {
+      mockStorage.set('seacharter_is_superadmin', 'true');
+      mockStorage.set('seacharter_view_mode', next);
+    } else {
+      const accountRole = mockStorage.get('seacharter_account_role');
+      if (accountRole === 'owner' && next !== 'owner') return 'owner';
+      if (accountRole === 'charterer' && next !== 'charterer') return 'charterer';
+    }
+    activeViewMode = next;
+    const MODE_TO_PORTAL = { owner: 'OWNER', charterer: 'SHIPPER', broker: 'BROKER' };
+    activeTab = MODE_TO_PORTAL[next];
+    return next;
+  }
+
+  // Inicio en Broker
+  assert.equal(activeViewMode, 'broker');
+  assert.equal(mockStorage.get('seacharter_account_role'), 'super_admin');
+
+  // Conmutar a OWNER
+  setGlobalViewMode('owner');
+  assert.equal(activeViewMode, 'owner');
+  assert.equal(activeTab, 'OWNER');
+  assert.equal(mockStorage.get('seacharter_account_role'), 'super_admin', 'seacharter_account_role debe seguir siendo super_admin');
+  assert.equal(mockStorage.get('seacharter_view_mode'), 'owner');
+
+  // Conmutar a CHARTERER desde OWNER
+  setGlobalViewMode('charterer');
+  assert.equal(activeViewMode, 'charterer');
+  assert.equal(activeTab, 'SHIPPER');
+  assert.equal(mockStorage.get('seacharter_account_role'), 'super_admin', 'seacharter_account_role debe seguir siendo super_admin');
+  assert.equal(mockStorage.get('seacharter_view_mode'), 'charterer');
+
+  // Retorno a BROKER desde CHARTERER sin quedar encerrado
+  setGlobalViewMode('broker');
+  assert.equal(activeViewMode, 'broker');
+  assert.equal(activeTab, 'BROKER');
+  assert.equal(mockStorage.get('seacharter_account_role'), 'super_admin', 'seacharter_account_role debe seguir siendo super_admin');
+  assert.equal(mockStorage.get('seacharter_view_mode'), 'broker');
+});
+
+// ---------------------------------------------------------------------------
+// TEST 9: Píldora 🔒 PRO de MADRE oculta en BROKER, OWNER, CHARTERER_PRO y SUPER_ADMIN
+// ---------------------------------------------------------------------------
+test('9. Píldora 🔒 PRO de MADRE oculta en BROKER, OWNER, CHARTERER_PRO y SUPER_ADMIN', () => {
+  // 1. Reglas CSS que ocultan #madre-topbar-lock-badge por defecto y para roles privilegiados / pro
+  assert.match(
+    indexHtml,
+    /#madre-topbar-lock-badge,\s*\.madre-lock-indicator\s*\{[\s\S]*?display:\s*none\s*!important;/,
+    '#madre-topbar-lock-badge debe estar oculto por defecto con display: none !important'
+  );
+  assert.match(
+    indexHtml,
+    /body\.is-superadmin\s+#madre-topbar-lock-badge[\s\S]*?display:\s*none\s*!important;/,
+    'body.is-superadmin debe ocultar #madre-topbar-lock-badge'
+  );
+  assert.match(
+    indexHtml,
+    /body\[data-account-role="broker"\]\s+#madre-topbar-lock-badge[\s\S]*?display:\s*none\s*!important;/,
+    'body[data-account-role="broker"] debe ocultar #madre-topbar-lock-badge'
+  );
+  assert.match(
+    indexHtml,
+    /body\[data-account-role="owner"\]\s+#madre-topbar-lock-badge[\s\S]*?display:\s*none\s*!important;/,
+    'body[data-account-role="owner"] debe ocultar #madre-topbar-lock-badge'
+  );
+  assert.match(
+    indexHtml,
+    /body\[data-plan-tier="CHARTERER_PRO"\]\s+#madre-topbar-lock-badge[\s\S]*?display:\s*none\s*!important;/,
+    'body[data-plan-tier="CHARTERER_PRO"] debe ocultar #madre-topbar-lock-badge'
+  );
+
+  // 2. Limpieza explícita de document.body.classList.remove('mode-charterer-60') al hidratar o cambiar a broker, owner, charterer_pro o superadmin
+  assert.match(
+    indexHtml,
+    /isSuperUserSession[\s\S]*?document\.body\?\.classList\?\.remove\('mode-charterer-60'\);[\s\S]*?document\.body\?\.classList\?\.add\('is-superadmin'\);/,
+    'hydrateAccountRoleLock debe remover mode-charterer-60 y añadir is-superadmin para superusuarios'
+  );
+
+  // 3. En ShipperPortalWorkspace.jsx no se ejecuta syncChartererPlanState si es SUPER_ADMIN o BROKER
+  assert.match(
+    shipperPortalSource,
+    /isRealSuperOrBroker[\s\S]*?!isRealSuperOrBroker\s*&&\s*typeof window !== 'undefined'[\s\S]*?window\.syncChartererPlanState/,
+    'ShipperPortalWorkspace.jsx debe proteger syncChartererPlanState contra ejecución en SUPER_ADMIN y BROKER'
+  );
+});
+
+// ---------------------------------------------------------------------------
+// TEST 10: Hotfix cambio de cuenta - localStorage contaminado con SUPER_ADMIN/PRO
+// limpiado en login de demo-shipper (60€)
+// ---------------------------------------------------------------------------
+test('10. Cambio de cuenta: localStorage contaminado con SUPER_ADMIN/PRO es purgado al loguear demo-shipper (60€)', () => {
+  // 1. Verificación estática de que index.html define purgeNonSuperAdminSessionResidues y no usa body.is-superadmin en isRealSuperAdmin
+  assert.match(
+    indexHtml,
+    /function purgeNonSuperAdminSessionResidues\(\)\s*\{[\s\S]*?seacharter_is_superadmin[\s\S]*?seacharter_superadmin_privileged[\s\S]*?body\.classList\.remove\('is-superadmin'/,
+    'index.html debe declarar purgeNonSuperAdminSessionResidues eliminando claves privilegiadas y clase is-superadmin'
+  );
+  assert.doesNotMatch(
+    indexHtml.match(/function isRealSuperAdmin\(\)\s*\{([\s\S]*?)\n\s*\}\s*if\s*\(typeof window !== 'undefined'\)\s*\{\s*window\.isRealSuperAdmin/)?.[1] || '',
+    /document\.body\?\.classList\?\.contains\('is-superadmin'\)/,
+    'isRealSuperAdmin NO debe comprobar document.body.classList.contains("is-superadmin") para evitar bucles auto-reforzados'
+  );
+
+  // 2. Simulación funcional: localStorage contaminado con sesión previa de SUPER_ADMIN / CHARTERER_PRO
+  const mockLocalStorage = new Map();
+  const mockSessionStorage = new Map();
+  const bodyClasses = new Set(['is-superadmin']);
+  const elements = {
+    'global-view-mode-switch': { style: { display: 'inline-flex' }, classList: new Set() },
+    'madre-topbar-lock-badge': { style: { display: 'none' } },
+  };
+
+  // Contaminación residual previa:
+  mockLocalStorage.set('seacharter_is_superadmin', 'true');
+  mockLocalStorage.set('seacharter_superadmin_privileged', 'true');
+  mockLocalStorage.set('seacharter_plan_tier', 'CHARTERER_PRO');
+  mockLocalStorage.set('seacharter_charterer_plan', 'PRO');
+  mockLocalStorage.set('seacharter_user_role', 'SUPER_ADMIN');
+  mockLocalStorage.set('seacharter_user_email', 'chartering@chartercorepro.com');
+
+  // Ejecución de login de demo-shipper@rodahmar-test.local (CHARTERER, plan 60€)
+  const loginUser = {
+    id: 'user-demo-shipper',
+    role: 'CHARTERER',
+    email: 'demo-shipper@rodahmar-test.local',
+  };
+  const loginOrg = {
+    id: 'org-demo-shipper',
+    orgType: 'CHARTERER',
+    planTier: 'CHARTERER_60',
+  };
+
+  // Función de purga
+  function purgeNonSuperAdminResidues() {
+    const privilegedKeys = [
+      'seacharter_is_superadmin',
+      'seacharter_superadmin_privileged',
+      'seacharter_superadmin_explicit_plan60',
+      'seacharter_view_mode',
+      'seacharter_plan_tier',
+      'seacharter_charterer_plan',
+    ];
+    for (const k of privilegedKeys) {
+      mockSessionStorage.delete(k);
+      mockLocalStorage.delete(k);
+    }
+    bodyClasses.delete('is-superadmin');
+    bodyClasses.delete('mode-charterer-pro');
+  }
+
+  // Comprobar que el rol NO es SUPER_ADMIN
+  const isSuperAdmin = loginUser.role === 'SUPER_ADMIN' || loginUser.role === 'ADMIN' || loginUser.email === 'chartering@chartercorepro.com';
+  assert.equal(isSuperAdmin, false);
+
+  // Al no ser superadmin, se purgan residuos
+  purgeNonSuperAdminResidues();
+
+  // Se escriben datos reales
+  mockSessionStorage.set('seacharter_user_role', loginUser.role);
+  mockLocalStorage.set('seacharter_user_role', loginUser.role);
+  mockSessionStorage.set('seacharter_account_role', loginUser.role.toLowerCase());
+  mockLocalStorage.set('seacharter_account_role', loginUser.role.toLowerCase());
+  mockSessionStorage.set('seacharter_user_email', loginUser.email);
+  mockLocalStorage.set('seacharter_user_email', loginUser.email);
+  mockSessionStorage.set('seacharter_plan_tier', loginOrg.planTier);
+  mockLocalStorage.set('seacharter_plan_tier', loginOrg.planTier);
+
+  // Función isRealSuperAdmin
+  function isRealSuperAdmin() {
+    const activeRole = String(mockSessionStorage.get('seacharter_user_role') || '').toUpperCase();
+    const activeEmail = String(mockSessionStorage.get('seacharter_user_email') || '').toLowerCase();
+    if (activeRole && activeRole !== 'SUPER_ADMIN' && activeRole !== 'ADMIN') {
+      if (activeEmail !== 'chartering@chartercorepro.com') return false;
+    }
+    if (mockSessionStorage.get('seacharter_is_superadmin') === 'true') return true;
+    return false;
+  }
+
+  assert.equal(isRealSuperAdmin(), false, 'isRealSuperAdmin debe ser false para demo-shipper');
+  assert.equal(mockLocalStorage.get('seacharter_is_superadmin'), undefined, 'seacharter_is_superadmin debe estar eliminado de localStorage');
+  assert.equal(mockSessionStorage.get('seacharter_is_superadmin'), undefined, 'seacharter_is_superadmin debe estar eliminado de sessionStorage');
+
+  // Aplicar syncChartererPlanState
+  function syncChartererPlanState(pTier) {
+    if (pTier === 'CHARTERER_PRO') {
+      bodyClasses.delete('mode-charterer-60');
+    } else {
+      bodyClasses.add('mode-charterer-60');
+    }
+  }
+  syncChartererPlanState(loginOrg.planTier);
+  assert.ok(bodyClasses.has('mode-charterer-60'), 'body debe tener clase mode-charterer-60');
+  assert.equal(bodyClasses.has('is-superadmin'), false, 'body NO debe tener clase is-superadmin');
+
+  // Evaluar visibilidad de conmutador y candado MADRE
+  const isMode60 = bodyClasses.has('mode-charterer-60');
+  const isSuper = isRealSuperAdmin();
+  if (!isSuper) {
+    elements['global-view-mode-switch'].style.display = 'none';
+  }
+  if (isMode60 && !isSuper) {
+    elements['madre-topbar-lock-badge'].style.display = 'inline-flex';
+  }
+
+  assert.equal(elements['global-view-mode-switch'].style.display, 'none', 'OWN | CHR | BRK debe quedar oculto');
+  assert.equal(elements['madre-topbar-lock-badge'].style.display, 'inline-flex', '#madre-topbar-lock-badge debe ser visible con 🔒 PRO');
+});
+
+// ---------------------------------------------------------------------------
+// TEST 11: Validación sintáctica de <script> inline y desacoplamiento de isDemoAccount
+// ---------------------------------------------------------------------------
+test('11. Validación sintáctica de scripts inline, isRealSuperAdmin no invoca isCharterer60Mode y hydrateAccountRoleLock desacopla isDemoAccount', async () => {
+  // a) Validación sintáctica de los bloques <script> de index.html
+  const esbuild = await import('esbuild');
+  const scriptTagRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let match;
+  let scriptCount = 0;
+  const syntaxErrors = [];
+
+  while ((match = scriptTagRegex.exec(indexHtml)) !== null) {
+    const attrs = match[1];
+    const code = match[2];
+
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    if (/type\s*=\s*["']application\/(?:ld\+)?json["']/i.test(attrs)) continue;
+
+    scriptCount++;
+    try {
+      esbuild.transformSync(code, { loader: 'js' });
+    } catch (err) {
+      const lineInHtml = indexHtml.slice(0, match.index).split('\n').length;
+      syntaxErrors.push({ scriptIndex: scriptCount, lineInHtml, message: err.message });
+    }
+  }
+
+  assert.ok(scriptCount >= 10, `Debe haber al menos 10 scripts inline validados (encontrados: ${scriptCount})`);
+  assert.equal(
+    syntaxErrors.length,
+    0,
+    `Se encontraron ${syntaxErrors.length} errores de sintaxis en scripts inline: ${JSON.stringify(syntaxErrors, null, 2)}`
+  );
+
+  // b) isRealSuperAdmin() NO invoca isCharterer60Mode()
+  const isRealSuperAdminSourceMatch = indexHtml.match(/function isRealSuperAdmin\(\)\s*\{([\s\S]*?)\n\s*\}\s*if\s*\(typeof window !== 'undefined'\)\s*\{\s*window\.isRealSuperAdmin/);
+  assert.ok(isRealSuperAdminSourceMatch, 'Debe encontrarse la función isRealSuperAdmin');
+  const isRealSuperAdminSource = isRealSuperAdminSourceMatch[1];
+  assert.doesNotMatch(
+    isRealSuperAdminSource,
+    /isCharterer60Mode/,
+    'isRealSuperAdmin() NUNCA debe invocar isCharterer60Mode() para evitar recursión infinita'
+  );
+
+  // c) hydrateAccountRoleLock NO usa isDemoAccount para otorgar is-superadmin
+  const hydrateSourceMatch = indexHtml.match(/async function hydrateAccountRoleLock\(\)\s*\{([\s\S]*?)\n\s*\}\s*(?:\/\/[^\n]*\n\s*)?function updateChartererTrialBanner/);
+  assert.ok(hydrateSourceMatch, 'Debe encontrarse hydrateAccountRoleLock');
+  const hydrateSource = hydrateSourceMatch[1];
+
+  assert.doesNotMatch(
+    hydrateSource,
+    /isSuperOrDemo/,
+    'hydrateAccountRoleLock no debe contener isSuperOrDemo'
+  );
+  assert.match(
+    hydrateSource,
+    /if\s*\(\s*isActualSuper\s*\)\s*\{[\s\S]*?document\.body\?\.classList\?\.add\('is-superadmin'\);/,
+    'hydrateAccountRoleLock solo debe otorgar is-superadmin si isActualSuper es true'
+  );
+  assert.match(
+    hydrateSource,
+    /if\s*\(\s*!isActualSuper\s*&&\s*userRole\s*!==\s*'BROKER'\s*&&\s*userRole\s*!==\s*'OWNER'/,
+    'Cuentas cargadoras deben evaluarse con !isActualSuper para no saltarse syncChartererPlanState'
+  );
+});
