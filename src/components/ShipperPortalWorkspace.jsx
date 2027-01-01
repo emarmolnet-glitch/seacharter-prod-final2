@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
+import LiveNegotiationDrawer from './LiveNegotiationDrawer.jsx';
 import { notifySuccess, notifyError, notifyWarning, notifyInfo, confirmApp } from '../utils/appNotifier.mjs';
 import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
 import { useCommercialPortalLang, tPortal as commercialTPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
@@ -285,6 +286,7 @@ export default function ShipperPortalWorkspace() {
   const [recapsList, setRecapsList] = useState([]);
   const [inquiryFilter, setInquiryFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'QUOTED' | 'REJECTED'
   const [selectedShipperInquiryId, setSelectedShipperInquiryId] = useState(null);
+  const [negotiationCargo, setNegotiationCargo] = useState(null);
   const selectedShipperInquiry = useMemo(() => {
     if (!selectedShipperInquiryId) return null;
     return inquiries.find((i) => String(i.id) === String(selectedShipperInquiryId)) || null;
@@ -3713,17 +3715,31 @@ Departamento de Fletamentos
 
                               {/* 5. Acción */}
                               <td className="py-3 px-4 text-right">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setSelectedShipperInquiryId(inq.id);
-                                    if (isUnread) markInquirySeenHandler(inq.id);
-                                  }}
-                                  className="px-3 py-1.5 rounded-lg text-xs font-bold text-blue-600 hover:text-white bg-blue-50 hover:bg-blue-600 border border-blue-200 transition cursor-pointer shadow-2xs whitespace-nowrap"
-                                >
-                                  {tPortal('Ver detalle →', lang)}
-                                </button>
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setNegotiationCargo(inq);
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-600 hover:text-white border border-emerald-200 transition cursor-pointer shadow-2xs whitespace-nowrap flex items-center gap-1"
+                                    title={tPortal('⏱️ Negociación Viva con Reloj', lang)}
+                                  >
+                                    <span>⏱️</span>
+                                    <span>{tPortal('Negociación Viva', lang)}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedShipperInquiryId(inq.id);
+                                      if (isUnread) markInquirySeenHandler(inq.id);
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg text-xs font-bold text-blue-600 hover:text-white bg-blue-50 hover:bg-blue-600 border border-blue-200 transition cursor-pointer shadow-2xs whitespace-nowrap"
+                                  >
+                                    {tPortal('Ver detalle →', lang)}
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           );
@@ -3847,6 +3863,16 @@ Departamento de Fletamentos
                               {statusBadgeLabel}
                             </span>
                           </span>
+
+                          <button
+                            type="button"
+                            onClick={() => setNegotiationCargo(inq)}
+                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                            title={tPortal('⏱️ Negociación Viva con Reloj', lang)}
+                          >
+                            <span>⏱️</span>
+                            <span>{tPortal('Negociación Viva', lang)}</span>
+                          </button>
 
                           <button
                             type="button"
@@ -7541,6 +7567,12 @@ Departamento de Fletamentos
         </div>,
         document.body
       )}
+      <LiveNegotiationDrawer
+        isOpen={Boolean(negotiationCargo)}
+        onClose={() => setNegotiationCargo(null)}
+        cargo={negotiationCargo}
+        userRole="CHARTERER"
+      />
     </div>
   );
 }
