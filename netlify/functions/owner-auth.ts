@@ -4,7 +4,13 @@ import { getPool } from '../../db/index.js';
 import {
   authenticateOwnerRequest,
   ensureSeedData,
+  extractOwnerSession,
 } from './_shared/owner-auth-helper.js';
+import {
+  buildSignedSessionCookie,
+  findSignedSessionToken,
+  signSessionToken,
+} from './_shared/session-token-helper.js';
 import { emitReputationEvent } from './_shared/databridge-reputation.js';
 import {
   syncVerifiedOwnerFleet,
@@ -143,7 +149,8 @@ export default async (request: Request, _context: Context) => {
           countryCode: auth.session.countryCode || null,
         },
         session: {
-          token: auth.session.userId,
+          // Se devuelve el token ya presentado: una sesión legada o demo nunca se canjea aquí por una firmada.
+          token: (auth.session.authMode === 'signed' && findSignedSessionToken(request)) || auth.session.userId,
           userId: auth.session.userId,
           organizationId: auth.session.organizationId,
           role: effectiveRole,
@@ -650,11 +657,17 @@ export default async (request: Request, _context: Context) => {
           }
         }
 
+        const signedToken = signSessionToken({
+          userId: user.user_id,
+          role: user.role,
+          organizationId: user.organization_id,
+        });
+
         return Response.json({
           success: true,
           message: `Usuario registrado con éxito como ${user.role} (${user.org_name}).`,
           session: {
-            token: user.user_id,
+            token: signedToken || user.user_id,
             userId: user.user_id,
             organizationId: user.organization_id,
             role: user.role,
@@ -696,7 +709,9 @@ export default async (request: Request, _context: Context) => {
         }, {
           headers: {
             'Access-Control-Allow-Origin': '*',
-            'Set-Cookie': `seacharter_user_id=${user.user_id}; Path=/; SameSite=Lax`,
+            'Set-Cookie': signedToken
+              ? buildSignedSessionCookie(signedToken, request)
+              : `seacharter_user_id=${user.user_id}; Path=/; SameSite=Lax`,
           }
         });
       }
@@ -741,8 +756,8 @@ export default async (request: Request, _context: Context) => {
         return Response.json({ success: false, error: 'Contraseña requerida.' }, { status: 401 });
       }
 
+      let passwordVerified = false;
       if (rawPassword || isLoginEndpoint) {
-        let passwordVerified = false;
 
         // 1. Verificación mediante scrypt si existe formato scrypt:salt:key
         if (user.password_hash && typeof user.password_hash === 'string' && user.password_hash.startsWith('scrypt:')) {
@@ -953,11 +968,23 @@ export default async (request: Request, _context: Context) => {
           ? 'Charter Core PRO'
           : (isSuperUser ? (user.org_name || 'Charter Core PRO') : user.org_name);
 
+        // /switch admite peticiones sin contraseña: solo se firma si la identidad está probada
+        // (contraseña verificada, o sesión firmada previa del mismo usuario o de un administrador).
+        let canSign = passwordVerified;
+        if (!canSign && findSignedSessionToken(request)) {
+          const current = await extractOwnerSession(request).catch(() => null);
+          canSign = current?.authMode === 'signed' &&
+            (current.userId === user.user_id || ['SUPER_ADMIN', 'ADMIN'].includes(current.role));
+        }
+        const signedToken = canSign
+          ? signSessionToken({ userId: user.user_id, role: effectiveRole, organizationId: user.organization_id })
+          : null;
+
         return Response.json({
           success: true,
           message: `Sesión iniciada con éxito como ${effectiveRole} (${effectiveOrgName}).`,
           session: {
-            token: user.user_id,
+            token: signedToken || user.user_id,
             userId: user.user_id,
             organizationId: user.organization_id,
             role: effectiveRole,
@@ -1003,7 +1030,9 @@ export default async (request: Request, _context: Context) => {
       }, {
         headers: {
           'Access-Control-Allow-Origin': '*',
-          'Set-Cookie': `seacharter_user_id=${user.user_id}; Path=/; SameSite=Lax`,
+          'Set-Cookie': signedToken
+              ? buildSignedSessionCookie(signedToken, request)
+              : `seacharter_user_id=${user.user_id}; Path=/; SameSite=Lax`,
         }
       });
     }

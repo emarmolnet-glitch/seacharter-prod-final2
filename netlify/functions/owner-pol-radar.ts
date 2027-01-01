@@ -1066,6 +1066,7 @@ export default async (req: Request) => {
 
     // Prevent inheriting SUPER_ADMIN or other roles via fallback if credential did not match a real active user
     const matchesCredential =
+      session.authMode === "signed" ||
       (bearerToken && (session.userId === bearerToken || (session.email || "").toLowerCase() === bearerToken.toLowerCase())) ||
       (xUserId && session.userId === xUserId) ||
       (cookieUserId && session.userId === cookieUserId);
