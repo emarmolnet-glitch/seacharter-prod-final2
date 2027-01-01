@@ -69,6 +69,7 @@ import { printCleanGenconDocument, downloadCpDraftEmlOrPdf, stabilizeGenconHtml 
 import { buildSanitizedMandateProof } from '../utils/mandateProofZeroLeak.mjs';
 import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
 import LiveNegotiationDrawer from './LiveNegotiationDrawer.jsx';
+import PostFixtureLaytimeDrawer from './PostFixtureLaytimeDrawer.jsx';
 import { notifyApp, confirmApp } from '../utils/appNotifier.mjs';
 import { useCommercialPortalLang, tPortal } from '../i18n/commercialPortalI18n.mjs';
 import {
@@ -2721,6 +2722,7 @@ export default function BrokerDeskWorkspace() {
   const [isChecklistExpanded, setIsChecklistExpanded] = useState(false);
   const [isSavingDrawerNotes, setIsSavingDrawerNotes] = useState(false);
   const [isNegotiationDrawerOpen, setIsNegotiationDrawerOpen] = useState(false);
+  const [isPostFixtureOpen, setIsPostFixtureOpen] = useState(false);
 
   // Fixture activo en el Drawer derecho
   const drawerFixture = useMemo(() => {
@@ -13679,6 +13681,15 @@ export default function BrokerDeskWorkspace() {
                         <span>⏱️</span>
                         <span>{tPortal('Negociación Viva', lang)}</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsPostFixtureOpen(true)}
+                        className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                        title={tPortal('📋 Post-Fixture · NOR, SOF & Laytime', lang)}
+                      >
+                        <span>📋</span>
+                        <span>{tPortal('Post-Fixture · NOR/SOF', lang)}</span>
+                      </button>
                       {linkedFixture && (
                         <button
                           type="button"
@@ -23520,6 +23531,13 @@ export default function BrokerDeskWorkspace() {
         cargo={selectedCargo}
         userRole="BROKER"
         onFixed={handleNegotiationFixed}
+      />
+
+      <PostFixtureLaytimeDrawer
+        isOpen={isPostFixtureOpen}
+        onClose={() => setIsPostFixtureOpen(false)}
+        cargo={selectedCargo}
+        userRole="BROKER"
       />
     </div>
   );
