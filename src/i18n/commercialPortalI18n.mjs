@@ -953,7 +953,27 @@ export const COMMERCIAL_PORTAL_TRANSLATIONS = {
   "Negociación Clean Fixed registrada. Puede formalizar el Fixture en el Pipeline.": "Clean Fixed negotiation recorded. You can formalize the Fixture in Pipeline.",
   "Incompatible para carga seca": "Incompatible with dry cargo",
   "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca": "Technical incompatibility: Tanker vessel not compatible with dry cargo",
-  "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca.": "Technical incompatibility: Tanker vessel not compatible with dry cargo."
+  "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca.": "Technical incompatibility: Tanker vessel not compatible with dry cargo.",
+  // --- Blind Alerts (Phase 4C-1) ---
+  "Ahora mismo": "Just now",
+  "Error al cargar alertas": "Error loading alerts",
+  "Centro de Alertas Ciegas": "Blind Alerts Center",
+  "Alertas": "Alerts",
+  "Alertas Comerciales": "Commercial Alerts",
+  "pendientes": "pending",
+  "Notificaciones ciegas y cambios de estado": "Blind notifications and status updates",
+  "Modo Zero-Leak Activo: Nombres y contactos de buque blindados hasta On Subs.": "Zero-Leak Mode Active: Vessel names and contacts shielded until On Subs.",
+  "No leídas": "Unread",
+  "Marcar todo leído": "Mark all as read",
+  "Cargando alertas...": "Loading alerts...",
+  "No hay alertas no leídas": "No unread alerts",
+  "Bandeja de alertas vacía": "Alerts inbox empty",
+  "Las actualizaciones de ofertas y plancha aparecerán aquí.": "Offer and laytime updates will appear here.",
+  "Negociación": "Negotiation",
+  "Post-Fixture": "Post-Fixture",
+  "No leída": "Unread",
+  "Abrir expediente": "Open dossier",
+  "Marcar como leída": "Mark as read"
 };
 
 // Build reverse dictionary for bidirectional support (EN -> ES)
@@ -2067,7 +2087,27 @@ export const COMMERCIAL_PORTAL_FR_TRANSLATIONS = {
   "Negociación Clean Fixed registrada. Puede formalizar el Fixture en el Pipeline.": "Négociation Clean Fixed enregistrée. Vous pouvez formaliser le Fixture dans le Pipeline.",
   "Incompatible para carga seca": "Incompatible avec cargaison sèche",
   "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca": "Incompatibilité technique : Navire-citerne non compatible avec cargaison sèche",
-  "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca.": "Incompatibilité technique : Navire-citerne non compatible avec cargaison sèche."
+  "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca.": "Incompatibilité technique : Navire-citerne non compatible avec cargaison sèche.",
+  // --- Blind Alerts (Phase 4C-1) - French ---
+  "Ahora mismo": "À l'instant",
+  "Error al cargar alertas": "Erreur lors du chargement des alertes",
+  "Centro de Alertas Ciegas": "Centre d'alertes aveugles",
+  "Alertas": "Alertes",
+  "Alertas Comerciales": "Alertes commerciales",
+  "pendientes": "en attente",
+  "Notificaciones ciegas y cambios de estado": "Notifications aveugles et changements d'état",
+  "Modo Zero-Leak Activo: Nombres y contactos de buque blindados hasta On Subs.": "Mode Zero-Leak actif : Noms et contacts de navire protégés jusqu'à On Subs.",
+  "No leídas": "Non lues",
+  "Marcar todo leído": "Tout marquer comme lu",
+  "Cargando alertas...": "Chargement des alertes...",
+  "No hay alertas no leídas": "Aucune alerte non lue",
+  "Bandeja de alertas vacía": "Boîte d'alertes vide",
+  "Las actualizaciones de ofertas y plancha aparecerán aquí.": "Les mises à jour des offres et de staries apparaîtront ici.",
+  "Negociación": "Négociation",
+  "Post-Fixture": "Post-Fixture",
+  "No leída": "Non lue",
+  "Abrir expediente": "Ouvrir le dossier",
+  "Marcar como leída": "Marquer comme lue"
 };
 
 // Dynamic regex pattern helpers for patterns with variables

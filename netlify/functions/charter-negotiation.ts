@@ -1,6 +1,7 @@
 import type { Config, Context } from '@netlify/functions';
 import { getPool } from '../../db/index.js';
 import { extractOwnerSession } from './_shared/owner-auth-helper.js';
+import { emitBlindAlert } from './_shared/blind-alerts-helper.js';
 
 let dbInitialized = false;
 
@@ -278,6 +279,45 @@ export default async function handler(request: Request, context: Context) {
       );
 
       const result = maskZeroLeak(newNeg, [insertRoundRes.rows[0]], userRole);
+
+      await emitBlindAlert(pool, {
+        targetRole: (newNeg.current_turn_role as any) || 'BROKER',
+        cargoId: newNeg.cargo_id,
+        referenceCode: newNeg.reference_code,
+        module: 'NEGOTIATION',
+        eventType: 'FIRM_OFFER',
+        severity: 'INFO',
+        title: `Oferta en Firme: ${newNeg.reference_code}`,
+        message: `Nueva oferta en firme recibida por ${body.freightRate || 'N/A'} ${body.currency || 'USD'} / ${body.freightBasis || 'PMT'}.`,
+        metadata: {
+          freight_rate: body.freightRate,
+          currency: body.currency || 'USD',
+          freight_basis: body.freightBasis || 'PMT',
+          expires_at: expiresAt,
+        },
+        zeroLeakMasked: true,
+      });
+
+      if (['OWNER', 'CHARTERER'].includes(actorRole) && newNeg.current_turn_role !== 'BROKER') {
+        await emitBlindAlert(pool, {
+          targetRole: 'BROKER',
+          cargoId: newNeg.cargo_id,
+          referenceCode: newNeg.reference_code,
+          module: 'NEGOTIATION',
+          eventType: 'FIRM_OFFER',
+          severity: 'INFO',
+          title: `[Supervisión] Oferta en Firme: ${newNeg.reference_code}`,
+          message: `Oferta en firme registrada por ${actorRole} (${newNeg.reference_code}).`,
+          metadata: {
+            freight_rate: body.freightRate,
+            currency: body.currency || 'USD',
+            freight_basis: body.freightBasis || 'PMT',
+            expires_at: expiresAt,
+          },
+          zeroLeakMasked: false,
+        });
+      }
+
       return new Response(
         JSON.stringify({ success: true, negotiation: result.negotiation, rounds: result.rounds }),
         { status: 201, headers: cors }
@@ -303,6 +343,7 @@ export default async function handler(request: Request, context: Context) {
 
     let currentNeg = negCheck.rows[0];
     const now = Date.now();
+    const actorRole = session.role === 'SUPER_ADMIN' && body.actorRole ? body.actorRole : userRole;
 
     if (action === 'COUNTER_OFFER') {
       if (!['FIRM_OFFER', 'COUNTER_OFFER'].includes(currentNeg.status)) {
@@ -499,6 +540,66 @@ export default async function handler(request: Request, context: Context) {
         JSON.stringify({ success: false, error: `Acción no soportada: ${action}` }),
         { status: 400, headers: cors }
       );
+    }
+
+    const counterpartRole =
+      currentNeg.current_turn_role === 'OWNER' ? 'OWNER' :
+      currentNeg.current_turn_role === 'CHARTERER' ? 'CHARTERER' : 'BROKER';
+
+    const eventSeverity =
+      action === 'LIFT_SUBS' ? 'SUCCESS' :
+      action === 'ACCEPT_ON_SUBS' ? 'WARNING' :
+      action === 'DECLINE' || action === 'WITHDRAW' ? 'URGENT' : 'INFO';
+
+    const eventTitle =
+      action === 'COUNTER_OFFER' ? `Contraoferta: ${currentNeg.reference_code}` :
+      action === 'ACCEPT_ON_SUBS' ? `Aceptado On Subs: ${currentNeg.reference_code}` :
+      action === 'LIFT_SUBS' ? `Clean Fixed: ${currentNeg.reference_code}` :
+      action === 'DECLINE' ? `Oferta Declinada: ${currentNeg.reference_code}` :
+      `Oferta Retirada: ${currentNeg.reference_code}`;
+
+    const eventMsg =
+      action === 'COUNTER_OFFER' ? `Nueva contraoferta de ${body.freightRate || 'N/A'} ${body.currency || 'USD'}/${body.freightBasis || 'PMT'} en ronda ${currentNeg.active_round}.` :
+      action === 'ACCEPT_ON_SUBS' ? `Términos aceptados bajo condición de subjects (On Subs).` :
+      action === 'LIFT_SUBS' ? `Subjects levantados. Cierre en firme (Clean Fixed).` :
+      action === 'DECLINE' ? `La negociación ha sido declinada.` :
+      `La oferta ha sido retirada por el emisor.`;
+
+    await emitBlindAlert(pool, {
+      targetRole: counterpartRole,
+      cargoId: currentNeg.cargo_id,
+      referenceCode: currentNeg.reference_code,
+      module: 'NEGOTIATION',
+      eventType: action === 'LIFT_SUBS' ? 'CLEAN_FIXED' : action === 'ACCEPT_ON_SUBS' ? 'ON_SUBS' : action,
+      severity: eventSeverity,
+      title: eventTitle,
+      message: eventMsg,
+      metadata: {
+        freight_rate: body.freightRate,
+        expires_at: currentNeg.expires_at || currentNeg.subs_expires_at,
+        round: currentNeg.active_round,
+      },
+      zeroLeakMasked: true,
+    });
+
+    if (['OWNER', 'CHARTERER'].includes(actorRole) && counterpartRole !== 'BROKER') {
+      await emitBlindAlert(pool, {
+        targetRole: 'BROKER',
+        cargoId: currentNeg.cargo_id,
+        referenceCode: currentNeg.reference_code,
+        module: 'NEGOTIATION',
+        eventType: action === 'LIFT_SUBS' ? 'CLEAN_FIXED' : action === 'ACCEPT_ON_SUBS' ? 'ON_SUBS' : action,
+        severity: eventSeverity,
+        title: `[Supervisión] ${eventTitle}`,
+        message: `${eventMsg} (Emisor: ${actorRole}).`,
+        metadata: {
+          freight_rate: body.freightRate,
+          expires_at: currentNeg.expires_at || currentNeg.subs_expires_at,
+          round: currentNeg.active_round,
+          actor_role: actorRole,
+        },
+        zeroLeakMasked: false,
+      });
     }
 
     const roundsRes = await pool.query(

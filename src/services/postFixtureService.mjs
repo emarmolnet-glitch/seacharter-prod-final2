@@ -63,6 +63,13 @@ async function requestPostFixture(method, url, body = null, options = {}) {
   }
 
   const response = await fetch(url, reqInit);
+
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    const textBody = await response.text().catch(() => '');
+    throw new Error(`Respuesta no JSON del servidor (HTTP ${response.status}): ${textBody.substring(0, 120)}`);
+  }
+
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {

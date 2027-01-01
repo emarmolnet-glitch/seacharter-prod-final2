@@ -26,23 +26,33 @@ export function safeText(val, fallback = '') {
   if (val === null || val === undefined) return fallback;
   if (typeof val === 'string') {
     const trimmed = val.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object') {
+          return safeText(parsed, fallback);
+        }
+      } catch (_) {}
+    }
     return trimmed || fallback;
   }
   if (typeof val === 'number') return String(val);
   if (typeof val === 'object') {
     return safeText(
+      val.vesselName ||
+      val.vessel_name ||
       val.name ||
       val.label ||
-      val.vessel_name ||
-      val.vesselName ||
-      val.port_name ||
       val.portName ||
+      val.port_name ||
       val.cargo_name ||
       val.cargoProduct ||
       val.cargoType ||
       val.commodity ||
       val.cargo_type ||
       val.reference ||
+      val.referenceCode ||
+      val.reference_code ||
       val.code ||
       val.title,
       fallback
@@ -316,10 +326,10 @@ function PostFixtureLaytimeDrawerContent({
     try {
       const payload = {
         cargo_id: String(cargo.id),
-        reference_code: cargo.reference || cargo.cargo_reference || `PF-${String(cargo.id).slice(0, 8).toUpperCase()}`,
+        reference_code: safeText(cargo.reference || cargo.cargo_reference || `PF-${String(cargo.id).slice(0, 8).toUpperCase()}`),
         port_side: portSide,
-        port_name: portSide === 'POL' ? (cargo.pol_name || cargo.load_port || 'POL') : (cargo.pod_name || cargo.discharge_port || 'POD'),
-        vessel_name: cargo.vessel_name || cargo.vessel || 'TBN',
+        port_name: safeText(portSide === 'POL' ? (cargo.pol_name || cargo.load_port || 'POL') : (cargo.pod_name || cargo.discharge_port || 'POD')),
+        vessel_name: safeText(cargo.vessel_name || cargo.vessel || 'TBN'),
         cargo_qty_mt: cargoQtyMt ? Number(cargoQtyMt) : null,
         rate_mt_day: rateMtDay ? Number(rateMtDay) : null,
         allowed_hours_override: allowedHoursOverride ? Number(allowedHoursOverride) : null,
@@ -378,9 +388,9 @@ function PostFixtureLaytimeDrawerContent({
         cargo_id: String(cargo.id),
         port_side: portSide,
         dossier_id: dossier?.id,
-        reference_code: cargo.reference || cargo.cargo_reference,
-        port_name: portSide === 'POL' ? (cargo.pol_name || cargo.load_port) : (cargo.pod_name || cargo.discharge_port),
-        vessel_name: cargo.vessel_name || cargo.vessel,
+        reference_code: safeText(cargo.reference || cargo.cargo_reference),
+        port_name: safeText(portSide === 'POL' ? (cargo.pol_name || cargo.load_port) : (cargo.pod_name || cargo.discharge_port)),
+        vessel_name: safeText(cargo.vessel_name || cargo.vessel),
         cargo_qty_mt: Number(cargoQtyMt) || 0,
         rate_mt_day: Number(rateMtDay) || 0,
         event_type: sofEventType,
@@ -1008,7 +1018,7 @@ function PostFixtureLaytimeDrawerContent({
               </div>
               <div className="bg-slate-800/80 px-2.5 py-1.5 rounded border border-slate-700/60">
                 <span className="block text-[10px] uppercase font-bold text-slate-400">{tPortal('Saldo Final', lang)}</span>
-                <span className={`font-mono font-bold text-sm ${calculation.netDiffHours < 0 ? 'text-rose-400' : calculation.netDiffHours > 0 ? 'text-emerald-400' : 'text-slate-200'}`}>
+                <span className={`font-mono font-bold text-sm ${calculation.netDiffHours > 0 ? 'text-rose-700' : calculation.netDiffHours < 0 ? 'text-emerald-700' : 'text-slate-700'}`}>
                   {formatHoursToDHM(calculation.netDiffHours)}
                 </span>
               </div>

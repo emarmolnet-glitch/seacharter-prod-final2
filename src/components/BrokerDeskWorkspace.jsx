@@ -70,6 +70,7 @@ import { buildSanitizedMandateProof } from '../utils/mandateProofZeroLeak.mjs';
 import NegotiationStatusChecklist from './NegotiationStatusChecklist.jsx';
 import LiveNegotiationDrawer from './LiveNegotiationDrawer.jsx';
 import PostFixtureLaytimeDrawer from './PostFixtureLaytimeDrawer.jsx';
+import BlindAlertsBell from './BlindAlertsBell.jsx';
 import { notifyApp, confirmApp } from '../utils/appNotifier.mjs';
 import { useCommercialPortalLang, tPortal } from '../i18n/commercialPortalI18n.mjs';
 import {
@@ -11498,6 +11499,41 @@ export default function BrokerDeskWorkspace() {
     }
   }, [fixtures, selectedCargo, lang, tPortal]);
 
+  const handleOpenAlertTarget = useCallback((alert) => {
+    if (!alert) return;
+    const targetCargoId = alert.cargo_id || alert.metadata_json?.cargo_id;
+    const targetRef = alert.reference_code || alert.metadata_json?.reference_code;
+
+    const allCargoes = [
+      ...(Array.isArray(openCargoes) ? openCargoes : []),
+      ...(Array.isArray(brokerOrders) ? brokerOrders : []),
+      ...(Array.isArray(fixtures) ? fixtures : []),
+    ];
+
+    const matched = allCargoes.find((c) => {
+      if (!c) return false;
+      const cid = c.id || c.cargoId || c.cargo_id;
+      const ref = c.referenceCode || c.reference_code || c.ref_code || c.refCode;
+      if (targetCargoId && String(cid) === String(targetCargoId)) return true;
+      if (targetRef && (String(ref) === String(targetRef) || String(cid) === String(targetRef))) return true;
+      return false;
+    });
+
+    const targetCargo = matched || (targetCargoId ? { id: targetCargoId, referenceCode: targetRef || targetCargoId } : null);
+
+    if (targetCargo) {
+      setSelectedCargo(targetCargo);
+    }
+
+    if (alert.module === 'NEGOTIATION') {
+      setIsNegotiationDrawerOpen(true);
+      setIsPostFixtureOpen(false);
+    } else if (alert.module === 'POST_FIXTURE') {
+      setIsPostFixtureOpen(true);
+      setIsNegotiationDrawerOpen(false);
+    }
+  }, [openCargoes, brokerOrders, fixtures, setSelectedCargo, setIsNegotiationDrawerOpen, setIsPostFixtureOpen]);
+
   return (
     <div ref={workspaceRef} className="w-full h-full flex flex-col bg-slate-100 text-slate-800 text-xs overflow-hidden select-text">
       {/* =========================================================================
@@ -11662,6 +11698,8 @@ export default function BrokerDeskWorkspace() {
 
         {/* Lado Derecho: Checklist & Decisión y Refrescar */}
         <div className="flex items-center gap-1.5 shrink-0">
+          <BlindAlertsBell userRole="BROKER" onSelectAlert={handleOpenAlertTarget} />
+
           {/* Botón Checklist & Decisión */}
           <button
             type="button"
