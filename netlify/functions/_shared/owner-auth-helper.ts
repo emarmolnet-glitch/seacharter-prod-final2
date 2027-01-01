@@ -146,7 +146,7 @@ export async function ensureSeedData(pool: Pool): Promise<boolean> {
         plan_tier = COALESCE(organizations.plan_tier, 'BROKER');
     `, [DEMO_BROKER_ORG_ID]);
 
-    // 5. Ensure users exist
+    // 5. Ensure users exist (sin target: cubre conflictos de id y de users_email_key)
     await pool.query(`
       INSERT INTO users (id, organization_id, email, password_hash, full_name, role, is_active)
       VALUES 
@@ -154,7 +154,7 @@ export async function ensureSeedData(pool: Pool): Promise<boolean> {
         ('22222222-2222-2222-2222-222222222222', $2, 'owner@atlanticosur.com', 'scrypt:owner', 'Cap. Fernando Morales (Armador)', 'OWNER', true),
         ('33333333-3333-3333-3333-333333333333', $3, 'charterer@glencore.com', 'scrypt:charterer', 'Sarah Jenkins (Fletador)', 'CHARTERER', true),
         ($4, $5, 'broker@seacharter.com', 'scrypt:broker', 'SeaCharter Broker Desk User', 'BROKER', true)
-      ON CONFLICT (id) DO NOTHING;
+      ON CONFLICT DO NOTHING;
     `, [RDM_ADMIN_ORG_ID, DEMO_OWNER_ORG_ID, DEMO_CHARTERER_ORG_ID, DEMO_BROKER_USER_ID, DEMO_BROKER_ORG_ID]);
 
     // 4. Ensure demo vessel positions exist for owner org
