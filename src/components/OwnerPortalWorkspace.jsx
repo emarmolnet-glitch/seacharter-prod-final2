@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { isAuthEventAuthenticated } from '../utils/sessionGuard.mjs';
 import { createPortal } from 'react-dom';
 import { ensureGlobalFleetGlobeLoaded, destroyGlobalFleetGlobe } from '../map-cartography-loader.js';
 import { getStipulatedClauses } from '../dry-bulk-clause-matrix.js';
@@ -2899,6 +2900,10 @@ export function OwnerPortalWorkspace() {
       setRadarSummary(null);
       setFocusedImo(null);
       focusedImoRef.current = null;
+      setAuthRequired(true);
+      authBlockedRef.current = true;
+      setIsLoading(false);
+      setIsRefreshing(false);
       if (typeof window !== 'undefined' && window.GlobalFleetGlobe) {
         try {
           if (typeof window.GlobalFleetGlobe.clearRoute === 'function') {
@@ -2916,12 +2921,15 @@ export function OwnerPortalWorkspace() {
     window.addEventListener('seacharter:session-reset', handleSessionReset);
 
     const handleAuthChanged = (e) => {
-      const newUser = e?.detail?.user;
-      if (!newUser) {
+      const isAuthenticated = typeof window !== 'undefined' && typeof window.isAuthEventAuthenticated === 'function'
+        ? window.isAuthEventAuthenticated(e)
+        : isAuthEventAuthenticated(e);
+      if (!isAuthenticated) {
         handleSessionReset();
       } else {
+        const newUser = e?.detail?.user;
         const currentUserId = sessionRef.current?.user?.id || sessionRef.current?.userId || '';
-        const newUserId = newUser.id || newUser.userId || '';
+        const newUserId = newUser?.id || newUser?.userId || '';
         if (currentUserId && newUserId && currentUserId !== newUserId) {
           handleSessionReset();
         }
@@ -2946,7 +2954,22 @@ export function OwnerPortalWorkspace() {
 
   // Listener para re-hidratar sesión al dispararse auth-changed o login
   useEffect(() => {
-    const handleAuthChanged = () => {
+    const handleAuthChanged = (e) => {
+      const isAuthenticated = typeof window !== 'undefined' && typeof window.isAuthEventAuthenticated === 'function'
+        ? window.isAuthEventAuthenticated(e)
+        : isAuthEventAuthenticated(e);
+      if (!isAuthenticated) {
+        authBlockedRef.current = true;
+        setAuthRequired(true);
+        sessionRef.current = null;
+        setSession(null);
+        setFleet([]);
+        setVoyages([]);
+        setInquiries([]);
+        setIsLoading(false);
+        setIsRefreshing(false);
+        return;
+      }
       authBlockedRef.current = false;
       setAuthRequired(false);
       sessionRef.current = null;

@@ -4,6 +4,8 @@
  * Endpoint: /.netlify/functions/blind-alerts
  */
 
+import { hasConfirmedSession } from '../utils/sessionGuard.mjs';
+
 const BLIND_ALERTS_ENDPOINT = '/.netlify/functions/blind-alerts';
 
 function buildBlindAlertsHeaders(options = {}) {
@@ -64,6 +66,10 @@ async function requestBlindAlerts(method, url, body = null, options = {}) {
 
   const response = await fetch(url, reqInit);
 
+  if (response.status === 401) {
+    return { success: true, alerts: [], unreadCount: 0 };
+  }
+
   const contentType = response.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
     const textBody = await response.text().catch(() => '');
@@ -87,12 +93,23 @@ async function requestBlindAlerts(method, url, body = null, options = {}) {
  * Fetch blind alerts filtered by current role & read status
  */
 export async function fetchBlindAlerts({ unreadOnly = false, limit = 30 } = {}, options = {}) {
+  if (typeof window !== 'undefined' && !hasConfirmedSession()) {
+    return { success: true, alerts: [], unreadCount: 0 };
+  }
+
   const params = new URLSearchParams();
   if (unreadOnly) params.set('unreadOnly', 'true');
   if (limit) params.set('limit', String(limit));
 
   const url = `${BLIND_ALERTS_ENDPOINT}?${params.toString()}`;
-  return requestBlindAlerts('GET', url, null, options);
+  try {
+    return await requestBlindAlerts('GET', url, null, options);
+  } catch (err) {
+    if (err?.status === 401) {
+      return { success: true, alerts: [], unreadCount: 0 };
+    }
+    throw err;
+  }
 }
 
 /**

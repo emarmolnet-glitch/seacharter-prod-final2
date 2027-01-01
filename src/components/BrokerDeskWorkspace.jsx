@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { isAuthEventAuthenticated } from '../utils/sessionGuard.mjs';
 import {
   fetchBrokerMatch,
   getBrokerMatch,
@@ -4708,6 +4709,11 @@ export default function BrokerDeskWorkspace() {
   // Initial Data Load (solo al montar el componente o cuando cambie brokerUserId)
   useEffect(() => {
     if (isRestrictedNonBrokerRole()) return;
+    const isConfirmed = typeof window !== 'undefined'
+      ? (typeof window.hasConfirmedSession === 'function' ? window.hasConfirmedSession() : Boolean(window.currentUser?.id || window.__seacharter_session_confirmed))
+      : true;
+    if (!isConfirmed) return;
+
     hasAutoSelectedMatchingRef.current = false;
     setArchivedCargoIds(getBrokerArchivedCargoIds(brokerUserId));
     setArchivedFixtureIds(getBrokerArchivedFixtureIds(brokerUserId));
@@ -4753,6 +4759,15 @@ export default function BrokerDeskWorkspace() {
 
   // Carga global de ofertas de circular para badges de autoría
   const loadAllCircularOffers = useCallback(async () => {
+    if (typeof window !== 'undefined') {
+      const isConfirmed = typeof window.hasConfirmedSession === 'function'
+        ? window.hasConfirmedSession()
+        : Boolean(window.currentUser?.id || window.__seacharter_session_confirmed);
+      if (!isConfirmed) {
+        setAllCircularOffers([]);
+        return;
+      }
+    }
     try {
       const res = await fetch('/api/guest-circular-offer?scope=broker', {
         headers: {
@@ -4770,6 +4785,40 @@ export default function BrokerDeskWorkspace() {
       console.warn('[BrokerDesk] Notice loading all circular offers:', err);
     }
   }, [brokerUserId]);
+
+  // Sincronización reactiva con seacharter:auth-changed para recargar al iniciar sesión y limpiar al salir (declarado tras loadAllCircularOffers para evitar TDZ)
+  useEffect(() => {
+    const handleAuthChanged = (e) => {
+      const isAuthenticated = typeof window !== 'undefined' && typeof window.isAuthEventAuthenticated === 'function'
+        ? window.isAuthEventAuthenticated(e)
+        : isAuthEventAuthenticated(e);
+
+      if (isAuthenticated) {
+        const uid = e?.detail?.user?.id || e?.detail?.user?.userId || getActiveBrokerUserId();
+        if (uid) {
+          setBrokerUserId(uid);
+          if (typeof window !== 'undefined') {
+            window.brokerUserId = uid;
+          }
+        }
+        loadFixturesData(uid);
+        loadOpenCargoes();
+        loadContactsData();
+        loadBrokerOrdersData();
+        loadOpenPositionsData();
+        loadAllCircularOffers();
+      } else {
+        setFixtures([]);
+        setContacts([]);
+        setBrokerOrders([]);
+        setOpenPositions([]);
+        setCombinedCargoes([]);
+        setAllCircularOffers([]);
+      }
+    };
+    window.addEventListener('seacharter:auth-changed', handleAuthChanged);
+    return () => window.removeEventListener('seacharter:auth-changed', handleAuthChanged);
+  }, [loadFixturesData, loadOpenCargoes, loadContactsData, loadBrokerOrdersData, loadOpenPositionsData, loadAllCircularOffers]);
 
   // Helper reactivo para verificar si una carga tiene actividad real (ofertas o PDAs recibidas)
   const isCargoWithActivity = useCallback((cargo) => {

@@ -151,6 +151,7 @@
         })();
     </script>
     <script type="module" src="/src/i18n/staticEnglishRuntime.mjs"></script>
+    <script type="module" src="/src/utils/sessionGuard.mjs"></script>
     <script src="/fixture-operating-profile.js"></script>
     <script src="/fixture-reference-client.js"></script>
     <style>
@@ -13943,8 +13944,8 @@
                         try {
                             await fetch('/api/v1/owner/auth/logout', {
                                 method: 'POST',
-                                credentials: 'include'
-                            });
+                                credentials: 'same-origin'
+                            }).catch(() => {});
                         } catch (_) {}
 
                         // 0. Resetear mapa, ruta, expediente y almacenamiento
@@ -13993,6 +13994,14 @@
 
                         // 2. Limpiar sesión y almacenamiento
                         window.currentUser = null;
+                        window.currentUserId = null;
+                        window.brokerUserId = null;
+                        window.session = null;
+                        window.__seacharter_session_confirmed = false;
+
+                        if (typeof window.purgeClientSessionStorage === 'function') {
+                            try { window.purgeClientSessionStorage(); } catch (_) {}
+                        }
                         if (typeof window.purgeNonSuperAdminSessionResidues === 'function') {
                             window.purgeNonSuperAdminSessionResidues();
                         }
@@ -14006,6 +14015,7 @@
                             'seacharter_email',
                             'seacharter_authenticated',
                             'seacharter_owner_token',
+                            'seacharter_token',
                             'seacharter_access_mode',
                             'seacharter_plan_tier',
                             'seacharter_charterer_plan',
@@ -14024,7 +14034,21 @@
                             'email',
                             'user_role',
                             'account_role',
-                            'access_mode'
+                            'access_mode',
+                            'broker_user_id',
+                            'broker_corporate_email',
+                            'broker_company_email',
+                            'broker_email',
+                            'company_email',
+                            'seacharter_broker_corporate_email',
+                            'seacharter_broker_company_email',
+                            'seacharter_broker_email',
+                            'seacharter_databridge_api_key',
+                            'databridge_api_key',
+                            'owner_user_id',
+                            'owner_user_role',
+                            'seacharter_auth_token',
+                            'seacharter_session_token'
                         ];
                         for (const k of keysToRemove) {
                             try { sessionStorage.removeItem(k); } catch (_) {}
@@ -14153,6 +14177,7 @@
 
                         window.__seacharter_plan_tier = effectivePlanTier;
                         window.__seacharter_charterer_plan = effectivePlanTier === 'CHARTERER_PRO' ? 'PRO' : (effectiveRole === 'CHARTERER' ? 'BASIC' : '');
+                        window.__seacharter_session_confirmed = true;
 
                         if (!isSuperAdmin) {
                             try { sessionStorage.removeItem('seacharter_is_superadmin'); } catch (_) {}
@@ -14273,14 +14298,19 @@
                                         role: data.user.role,
                                         fullName: data.user.fullName
                                     };
+                                    window.__seacharter_session_confirmed = true;
                                     try {
                                         sessionStorage.setItem('seacharter_authenticated', 'true');
+                                        localStorage.setItem('seacharter_authenticated', 'true');
                                         if (data.organization?.name) sessionStorage.setItem('seacharter_org_name', data.organization.name);
                                         if (data.user.email) sessionStorage.setItem('seacharter_user_email', data.user.email);
                                         if (data.user.role) sessionStorage.setItem('seacharter_user_role', data.user.role);
                                     } catch (_) {}
                                     updateHeaderAuthButton();
                                     window.updateUnauthGateState?.();
+                                    window.dispatchEvent(new CustomEvent('seacharter:auth-changed', {
+                                        detail: { user: window.currentUser, session: data.session }
+                                    }));
                                     return;
                                 }
                             }
@@ -14290,6 +14320,13 @@
                             const isSpecialInvite = typeof window.isGuestOrInviteActive === 'function' ? window.isGuestOrInviteActive() : false;
                             if (!isSpecialInvite) {
                                 window.currentUser = null;
+                                window.currentUserId = null;
+                                window.brokerUserId = null;
+                                window.session = null;
+                                window.__seacharter_session_confirmed = false;
+                                if (typeof window.purgeClientSessionStorage === 'function') {
+                                    try { window.purgeClientSessionStorage(); } catch (_) {}
+                                }
                                 const cleanupKeys = [
                                     'seacharter_user_id',
                                     'seacharter_user_role',
@@ -14300,6 +14337,7 @@
                                     'seacharter_email',
                                     'seacharter_authenticated',
                                     'seacharter_owner_token',
+                                    'seacharter_token',
                                     'seacharter_access_mode',
                                     'seacharter_is_superadmin',
                                     'seacharter_superadmin_privileged',
@@ -14316,7 +14354,21 @@
                                     'email',
                                     'user_role',
                                     'account_role',
-                                    'access_mode'
+                                    'access_mode',
+                                    'broker_user_id',
+                                    'broker_corporate_email',
+                                    'broker_company_email',
+                                    'broker_email',
+                                    'company_email',
+                                    'seacharter_broker_corporate_email',
+                                    'seacharter_broker_company_email',
+                                    'seacharter_broker_email',
+                                    'seacharter_databridge_api_key',
+                                    'databridge_api_key',
+                                    'owner_user_id',
+                                    'owner_user_role',
+                                    'seacharter_auth_token',
+                                    'seacharter_session_token'
                                 ];
                                 for (const k of cleanupKeys) {
                                     try { sessionStorage.removeItem(k); } catch (_) {}
@@ -14325,6 +14377,9 @@
                                 if (typeof switchTab === 'function') {
                                     switchTab('map');
                                 }
+                                window.dispatchEvent(new CustomEvent('seacharter:auth-changed', {
+                                    detail: { user: null, session: null }
+                                }));
                             }
                         } catch (_) {}
                         updateHeaderAuthButton();
@@ -41111,17 +41166,46 @@ function createRouteAnchorElement(type) {
                         const isSpecialInvite = typeof window.isGuestOrInviteActive === 'function' ? window.isGuestOrInviteActive() : false;
                         if (!isSpecialInvite) {
                             window.currentUser = null;
+                            window.currentUserId = null;
+                            window.brokerUserId = null;
+                            window.session = null;
+                            window.__seacharter_session_confirmed = false;
+                            if (typeof window.purgeClientSessionStorage === 'function') {
+                                try { window.purgeClientSessionStorage(); } catch (_) {}
+                            }
+                            const cleanupKeys = [
+                                'seacharter_user_id', 'seacharter_user_role', 'seacharter_account_role',
+                                'seacharter_organization_id', 'seacharter_org_name', 'seacharter_user_email',
+                                'seacharter_email', 'seacharter_authenticated', 'seacharter_owner_token',
+                                'seacharter_token', 'seacharter_access_mode', 'seacharter_is_superadmin',
+                                'seacharter_superadmin_privileged', 'seacharter_demo_mode', 'seacharter_is_demo',
+                                'seacharter_trial_days', 'seacharter_trial_ends_at', 'seacharter_full_name',
+                                'seacharter_superadmin_explicit_plan60', 'userId', 'organizationId', 'orgName',
+                                'token', 'email', 'user_role', 'account_role', 'access_mode', 'broker_user_id',
+                                'broker_corporate_email', 'broker_company_email', 'broker_email', 'company_email',
+                                'seacharter_broker_corporate_email', 'seacharter_broker_company_email',
+                                'seacharter_broker_email', 'seacharter_databridge_api_key', 'databridge_api_key',
+                                'owner_user_id', 'owner_user_role', 'seacharter_auth_token', 'seacharter_session_token'
+                            ];
+                            for (const k of cleanupKeys) {
+                                try { sessionStorage.removeItem(k); } catch (_) {}
+                                try { localStorage.removeItem(k); } catch (_) {}
+                            }
                             if (typeof window.switchTab === 'function') {
                                 window.switchTab('map');
                             }
                             if (typeof window.updateUnauthGateState === 'function') {
                                 window.updateUnauthGateState();
                             }
+                            window.dispatchEvent(new CustomEvent('seacharter:auth-changed', {
+                                detail: { user: null, session: null }
+                            }));
                         }
                         return;
                     }
                     const data = await res.json().catch(() => ({}));
                     if (data?.success) {
+                        window.__seacharter_session_confirmed = true;
                         const isDemoAccount = data.user?.email === 'owner@atlanticosur.com' ||
                                               data.user?.id === '22222222-2222-2222-2222-222222222222' ||
                                               data.organization?.name === 'Naviera Atlántico Sur SL';
