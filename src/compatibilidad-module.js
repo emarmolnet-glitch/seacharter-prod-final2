@@ -908,7 +908,7 @@ class CompatibilityModuleManager {
                             <i class="fa-solid fa-triangle-exclamation text-amber-600 text-lg mt-0.5"></i>
                             <div>
                                 <p class="text-xs font-bold text-slate-900 leading-relaxed">
-                                    No hay actualmente barcos disponibles en el radar. Sin embargo, te recomendamos este barco alternativo que tenemos registrado en la base de datos. ¿Quieres contactar con su propietario/armador?
+                                    ${fallbackVessel ? 'No hay actualmente barcos disponibles en el radar. Sin embargo, te recomendamos este barco alternativo que tenemos registrado en la base de datos. ¿Quieres contactar con su propietario/armador?' : 'Sin candidatos encontrados en este radio'}
                                 </p>
                                 ${fallbackVessel ? `
                                 <div class="mt-3 p-3 bg-white rounded border border-amber-100 flex items-center justify-between">
@@ -1244,7 +1244,7 @@ class CompatibilityModuleManager {
         if (!candidate) {
             return `
             <section class="compatibility-top-match-hero mt-6 p-6 text-center text-slate-500 font-bold" id="section-top-match">
-                <p>No hay ningún buque seleccionado o disponible. Introduce los datos de la operación para iniciar el análisis de compatibilidad.</p>
+                <p>Sin candidatos encontrados en este radio</p>
             </section>
             `;
         }
@@ -1520,6 +1520,16 @@ class CompatibilityModuleManager {
 
         const data = await this.fetchData(true);
         this.renderView(data);
+
+        // Auto-barrido inicial para BROKER / SUPER_ADMIN si no hay resultados previos del Radar POL
+        const role = (typeof getActiveUserRole === 'function' ? getActiveUserRole() : null) || 'BROKER';
+        const isSuperAdmin = (typeof document !== 'undefined' && document.body?.classList?.contains('is-superadmin')) ||
+            (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('seacharter_is_superadmin') === 'true' || sessionStorage.getItem('seacharter_account_role') === 'super_admin'));
+        const isBrokerOrAdmin = isSuperAdmin || role === 'BROKER' || role === 'SUPER_ADMIN';
+        if (isBrokerOrAdmin && (!this.radarPolVessels || this.radarPolVessels.length === 0)) {
+            this.handleScanRadarPol();
+        }
+
         if (typeof window !== 'undefined' && typeof window.applyStaticEnglishToDom === 'function') {
             const activeL = (typeof window.getActiveLanguage === 'function') ? window.getActiveLanguage() : (window.__SEACHARTER_LANG__ || 'es');
             if (activeL === 'en' || activeL === 'fr') {
@@ -1854,7 +1864,11 @@ class CompatibilityModuleManager {
         const activeOp = op || this.currentOperation || DEFAULT_ACTIVE_OPERATION;
         const cargoVol = Number(activeOp.cargoVolumeMt) || 10000;
 
-        return vessels.map((v, idx) => {
+        const isLiquidCargo = /LIQUID|OIL|CHEMICAL|PETRO|CRUDE|LPG|LNG|BITUMEN|DIRTY|CPP|DPP|ASPHALT|GAS/i.test(
+            `${activeOp.cargoName || ''} ${activeOp.cargoCategory || ''} ${activeOp.cargoType || ''}`
+        );
+
+        const mappedMatches = vessels.map((v, idx) => {
             const distNm = Number(v.distance_nm ?? v.distance_nm_to_pol ?? 0);
             const dwt = Number(v.dwt || 0);
             const draft = Number(v.draft_meters || 0);
@@ -1873,6 +1887,15 @@ class CompatibilityModuleManager {
             if (isBallast) score = Math.min(99, score + 3);
             if (isAnchored) score = Math.min(99, score + 2);
 
+            const vType = String(v.vessel_type || v.vesselType || v.tipo_buque || '').toUpperCase();
+            const isTanker = /TANKER|OIL|CHEMICAL|LPG|LNG|BITUMEN|CRUDE/i.test(vType);
+
+            let isTypeIncompatible = false;
+            if (!isLiquidCargo && isTanker) {
+                isTypeIncompatible = true;
+                score = Math.min(score, 20); // Penalización severa para cargas secas en buques tanque
+            }
+
             const displayName = isCharterer
                 ? `Buque Candidato #${idx + 1}`
                 : (v.vessel_name || `Vessel ${v.imo_number || idx + 1}`);
@@ -1881,11 +1904,15 @@ class CompatibilityModuleManager {
             const imoKey = displayImo || `cand_${idx + 1}`;
             const ownerManager = isCharterer ? null : (v.owner_manager || v.owner_name || null);
 
-            const technicalJustification = isCharterer
+            let technicalJustification = isCharterer
                 ? `Identidad protegida · Zero-Leak. DWT ${dwt > 0 ? dwt.toLocaleString() + ' MT' : '—'} evaluado para lote de ${cargoVol.toLocaleString()} MT; calado ${draft.toFixed(2)}m; a ${Math.round(distNm)} NM de ${activeOp.polName || 'POL'}.`
                 : (dwt > 0
                     ? `DWT ${dwt.toLocaleString()} MT evaluado para lote de ${cargoVol.toLocaleString()} MT; calado ${draft.toFixed(2)}m compatible con ${activeOp.polName} y ${activeOp.podName}; a ${Math.round(distNm)} NM de POL asegurando cumplimiento de Laycan.`
                     : `Candidato evaluado por Radar POL a ${Math.round(distNm)} NM.`);
+
+            if (isTypeIncompatible) {
+                technicalJustification = `Incompatibilidad técnica: Buque cisterna/tanque (${v.vessel_type || 'Tanker'}) no compatible con carga seca (${activeOp.cargoName || 'Granel Seco'}).`;
+            }
 
             return {
                 id: v.id || imoKey,
@@ -1894,8 +1921,8 @@ class CompatibilityModuleManager {
                 isBlind: isCharterer,
                 dwt,
                 compatibilityScore: score,
-                isTopMatch: idx === 0,
-                commercialStatus: isBallast ? 'En lastre hacia POL' : (isAnchored ? 'Fondeado en zona' : 'Navegando'),
+                isTopMatch: false,
+                commercialStatus: isTypeIncompatible ? 'Incompatible para carga seca' : (isBallast ? 'En lastre hacia POL' : (isAnchored ? 'Fondeado en zona' : 'Navegando')),
                 technicalJustification,
                 radarPolData: v,
                 radarLive: {
@@ -1931,6 +1958,14 @@ class CompatibilityModuleManager {
                 },
             };
         });
+
+        // Ordenar por compatibilityScore descendente y asignar isTopMatch solo si score > 25
+        mappedMatches.sort((a, b) => (Number(b.compatibilityScore) || 0) - (Number(a.compatibilityScore) || 0));
+        if (mappedMatches.length > 0 && (Number(mappedMatches[0].compatibilityScore) || 0) > 25) {
+            mappedMatches[0].isTopMatch = true;
+        }
+
+        return mappedMatches;
     }
 
     async handleScanRadarPol() {
@@ -1988,24 +2023,28 @@ class CompatibilityModuleManager {
                         this.polCoords = { lat: data.pol.lat, lon: data.pol.lon };
                     }
                     const matches = this.convertRadarVesselsToMatches(data.vessels, this.currentOperation);
-                    if (matches.length > 0) {
-                        this.currentMatches = matches;
-                        this.selectedVesselImo = matches[0]?.imo || null;
-                        const freshData = {
-                            ...this.cache,
-                            pairedMatches: matches,
-                            topMatch: matches[0] || null,
-                            radarSummary: {
-                                ...this.cache?.radarSummary,
-                                totalSignalsPolZone: matches.length,
-                                filteredMerchantCount: matches.length,
-                            },
-                        };
-                        this.cache = freshData;
-                        this.renderView(freshData);
-                    }
+                    this.currentMatches = matches;
+                    this.selectedVesselImo = matches[0]?.imo || null;
+                    const freshData = {
+                        ...this.cache,
+                        pairedMatches: matches,
+                        topMatch: matches[0] || null,
+                        hasLiveCompatibleVessels: matches.length > 0,
+                        radarSummary: {
+                            ...this.cache?.radarSummary,
+                            totalSignalsPolZone: matches.length,
+                            filteredMerchantCount: matches.length,
+                        },
+                    };
+                    this.cache = freshData;
+                    this.renderView(freshData);
+
                     if (typeof window !== 'undefined' && typeof window.showToast === 'function') {
-                        window.showToast(`📡 Radar POL: ${data.vessels.length} buques candidatos detectados en ${this.radarRadiusNm || 350} NM.`);
+                        if (data.vessels.length > 0) {
+                            window.showToast(`📡 Radar POL: ${data.vessels.length} buques candidatos detectados en ${this.radarRadiusNm || 350} NM.`);
+                        } else {
+                            window.showToast('Sin candidatos encontrados en este radio');
+                        }
                     }
                     return;
                 }

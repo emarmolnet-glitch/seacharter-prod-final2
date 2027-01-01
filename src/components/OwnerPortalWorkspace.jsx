@@ -2800,7 +2800,7 @@ export function OwnerPortalWorkspace() {
       if (!isUnauthLocked && isVisible && isOwnerViewActive && !authBlockedRef.current && !authRequired) {
         reloadInquiriesSilently();
       }
-    }, 25000);
+    }, 45000);
 
     return () => {
       clearInterval(pollInterval);

@@ -32,6 +32,27 @@ export default function OwnerChartererTrustBadge({ inquiry, compact = false }) {
   // Si rawRiskScore es null pero kycLevel >= 2 o kycStatus === 'VERIFIED_L2', el riesgo mercantil DataBridge es Óptimo (0/100)
   const isVerifiedL2 = kycLevel >= 2 || kycStatus === 'VERIFIED_L2';
   const isVerifiedL1 = kycLevel === 1 || kycStatus === 'VERIFIED_L1';
+  const hasVerifiedKyc = isVerifiedL2 || isVerifiedL1;
+
+  const closedOpsCount = Number(
+    inquiry.closedOperationsCount ??
+    inquiry.closedDealsCount ??
+    inquiry.completedVoyages ??
+    inquiry.operationsCount ??
+    inquiry.recapsCount ??
+    vetting.closedOperationsCount ??
+    vetting.closedDealsCount ??
+    vetting.completedVoyages ??
+    vetting.operationsCount ??
+    0
+  );
+  const hasCommercialHistory = Boolean(
+    closedOpsCount > 0 ||
+    inquiry.hasCommercialHistory ||
+    vetting.hasCommercialHistory ||
+    vetting.historicalTrackRecord
+  );
+  const hasRealTrackRecord = hasVerifiedKyc || hasCommercialHistory;
 
   const rawRiskScore = (vetting.riskScore !== undefined && vetting.riskScore !== null)
     ? Number(vetting.riskScore)
@@ -44,7 +65,12 @@ export default function OwnerChartererTrustBadge({ inquiry, compact = false }) {
       : null;
 
   const isTrustScore = rawTrustScore !== null || (rawRiskScore !== null && !isDataBridgeSource && rawRiskScore > 50);
-  const effectiveScore = rawTrustScore !== null ? rawTrustScore : rawRiskScore;
+
+  // Scoring por defecto: cuando no existan operaciones cerradas, KYC verificado ni historial real,
+  // no mostrar un score inflado/positivo por defecto; mostrar estado neutro/pendiente acorde a su nivel real de verificación.
+  const effectiveScore = hasRealTrackRecord
+    ? (rawTrustScore !== null ? rawTrustScore : rawRiskScore)
+    : null;
 
   let scoreDisplay = tPortal('Pendiente', lang);
   let riskColorClasses = 'bg-slate-100 text-slate-700 border-slate-200';
@@ -52,7 +78,11 @@ export default function OwnerChartererTrustBadge({ inquiry, compact = false }) {
   let metricTitle = isTrustScore ? tPortal('Índice de Confianza:', lang) : tPortal('Índice de Riesgo:', lang);
   let scaleLegend = isTrustScore ? tPortal('(100 = Óptimo, 0 = Riesgo Alto)', lang) : tPortal('(0 = Óptimo, 100 = Bloqueo)', lang);
 
-  if (effectiveScore !== null) {
+  if (sanctionsStatus === 'BLOCKED') {
+    riskColorClasses = 'bg-rose-50 text-rose-700 border-rose-200 font-bold';
+    scoreLabel = tPortal('Riesgo Alto / Bloqueo', lang);
+    scoreDisplay = tPortal('Bloqueado', lang);
+  } else if (effectiveScore !== null) {
     scoreDisplay = `${effectiveScore} / 100`;
 
     if (isTrustScore) {

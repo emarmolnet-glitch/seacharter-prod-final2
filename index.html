@@ -7038,6 +7038,16 @@
             display: none !important;
         }
 
+        /* Ocultar Compatibilidad en modo cargador (60€ y PRO) */
+        body[data-account-role="charterer"]:not(.is-superadmin) #tab-btn-compatibilidad,
+        body[data-account-role="charterer"]:not(.is-superadmin) #mobile-tab-btn-compatibilidad,
+        body[data-account-role="charterer"]:not(.is-superadmin) [data-module-id="compatibilidad"],
+        body.mode-charterer-60 #tab-btn-compatibilidad,
+        body.mode-charterer-60 #mobile-tab-btn-compatibilidad,
+        body.mode-charterer-60 [data-module-id="compatibilidad"] {
+            display: none !important;
+        }
+
         #global-view-mode-switch,
         .theme-light #global-view-mode-switch,
         body.theme-light #global-view-mode-switch {
@@ -41501,6 +41511,21 @@ function createRouteAnchorElement(type) {
             if (tabId === 'fcl') tabId = 'multimodal';
             if (tabId === 'calculadora') tabId = 'estimator';
             if (tabId === 'laytime') tabId = 'dossiers';
+
+            // Redirección de compatibilidad para rol CHARTERER (60€ y PRO) a SHIPPER
+            if (tabId === 'compatibilidad') {
+                const isSuperAdmin = (typeof document !== 'undefined' && document.body?.classList?.contains('is-superadmin')) ||
+                    (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('seacharter_is_superadmin') === 'true' || sessionStorage.getItem('seacharter_account_role') === 'super_admin'));
+                if (!isSuperAdmin) {
+                    const isCharterer = (typeof document !== 'undefined' && (document.body?.dataset?.accountRole === 'charterer' || document.body?.classList?.contains('mode-charterer-60'))) ||
+                        (typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) ||
+                        (typeof sessionStorage !== 'undefined' && (sessionStorage.getItem('seacharter_account_role') === 'charterer' || String(sessionStorage.getItem('seacharter_user_role')).toUpperCase() === 'CHARTERER')) ||
+                        (typeof localStorage !== 'undefined' && (localStorage.getItem('seacharter_account_role') === 'charterer' || String(localStorage.getItem('seacharter_user_role')).toUpperCase() === 'CHARTERER'));
+                    if (isCharterer) {
+                        return switchTab('SHIPPER');
+                    }
+                }
+            }
 
             // Bloqueo Global Modo Plan 60 € (CARGO_PUBLISHER_60)
             if (typeof window.isCharterer60Mode === 'function' && window.isCharterer60Mode()) {
