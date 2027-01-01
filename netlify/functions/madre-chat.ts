@@ -20,7 +20,7 @@ export function buildStrategicPayload(body: any) {
   const floor = Number(ui.allInRateGross);
   const isAuditCritical = body?.scanMode === 'audit_critical';
   const rawLang = body?.uiLanguage || body?.lang || body?.userLanguage || ui?.uiLanguage || ui?.lang || 'es';
-  const userLang = String(rawLang).toLowerCase().startsWith('en') ? 'en' : 'es';
+  const userLang = String(rawLang).toLowerCase().startsWith('en') ? 'en' : (String(rawLang).toLowerCase().startsWith('fr') ? 'fr' : 'es');
 
   // INYECCIÓN DE IDIOMA EN EL PAYLOAD
   let reglaIdioma = userLang === 'en'
@@ -347,31 +347,31 @@ export async function handler(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   if (req.method !== 'POST') return Response.json({ error: 'Method not allowed' }, { status: 405, headers });
 
-  // Plan verification: Validate session for CHARTERER plan restrictions (fail-closed)
+  // 1. Verificación de sesión / autenticación (fail-closed HTTP 401 si no hay sesión válida ni credenciales reconocidas)
+  let session = null;
   try {
-    const session = await extractOwnerSession(req).catch(() => null);
-    if (session) {
-      const isCharterer = session.orgType === 'CHARTERER' || session.role === 'CHARTERER';
-      if (isCharterer && session.planTier !== 'CHARTERER_PRO') {
-        return Response.json({
-          success: false,
-          code: 'PLAN_UPGRADE_REQUIRED',
-          error: 'El asistente IA MADRE requiere una suscripción Cargador PRO.'
-        }, { status: 403, headers });
-      }
-    } else {
-      // Fail-closed when session is null but request claims CHARTERER without PRO
-      const xRole = req.headers.get('x-role')?.trim()?.toUpperCase() || '';
-      const xPlanTier = req.headers.get('x-plan-tier')?.trim()?.toUpperCase() || '';
-      if (xRole === 'CHARTERER' && xPlanTier !== 'CHARTERER_PRO') {
-        return Response.json({
-          success: false,
-          code: 'PLAN_UPGRADE_REQUIRED',
-          error: 'El asistente IA MADRE requiere una suscripción Cargador PRO.'
-        }, { status: 403, headers });
-      }
-    }
-  } catch (_) {}
+    session = await extractOwnerSession(req).catch(() => null);
+  } catch (_) {
+    session = null;
+  }
+
+  if (!session) {
+    return Response.json({
+      success: false,
+      code: 'UNAUTHORIZED',
+      error: 'No se pudo verificar la sesión. Proporcione credenciales válidas o inicie sesión (HTTP 401 Unauthorized).'
+    }, { status: 401, headers });
+  }
+
+  // 2. Control de plan para rol CARGADOR: MADRE requiere suscripción CHARTERER_PRO (HTTP 403 para CHARTERER_60)
+  const isCharterer = session.orgType === 'CHARTERER' || session.role === 'CHARTERER';
+  if (isCharterer && session.planTier !== 'CHARTERER_PRO') {
+    return Response.json({
+      success: false,
+      code: 'PLAN_UPGRADE_REQUIRED',
+      error: 'El asistente IA MADRE requiere una suscripción Cargador PRO.'
+    }, { status: 403, headers });
+  }
 
   let body;
   try {
