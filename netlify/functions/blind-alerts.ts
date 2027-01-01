@@ -29,6 +29,13 @@ function getCorsHeaders(req: Request) {
   return headers;
 }
 
+function normalizeAlertRole(role?: string | null): string {
+  const r = String(role || '').trim().toUpperCase();
+  if (['SHIPPER', 'FLETADOR', 'CHARTERER'].includes(r)) return 'CHARTERER';
+  if (['OWNER', 'ARMADOR', 'SHIPOWNER'].includes(r)) return 'OWNER';
+  return r || 'BROKER';
+}
+
 export default async function handler(request: Request, context: Context) {
   const cors = getCorsHeaders(request);
 
@@ -44,8 +51,9 @@ export default async function handler(request: Request, context: Context) {
     );
   }
 
-  const headerRole = request.headers.get('x-role')?.toUpperCase();
-  const userRole = session.role === 'SUPER_ADMIN' && headerRole ? headerRole : (session.role || 'BROKER');
+  // x-role solo puede sobreescribir la sesión de un SUPER_ADMIN. userRole se comparte entre GET y POST.
+  const headerRole = request.headers.get('x-role');
+  const userRole = normalizeAlertRole(session.role === 'SUPER_ADMIN' && headerRole ? headerRole : session.role);
   const userId = session.userId || session.id || session.email || null;
 
   const pool = getPool();
