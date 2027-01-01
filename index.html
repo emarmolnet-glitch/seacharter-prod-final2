@@ -24018,7 +24018,12 @@
             const isProtectedElement = (el) => {
                 if (!el) return false;
                 if (typeof el.closest === 'function') {
-                    return Boolean(el.closest('.notranslate, [translate="no"], #sidebar-language-container, #quick-ref, #global-view-mode-switch'));
+                    const noTransMatch = el.closest('.notranslate, [translate="no"]');
+                    if (noTransMatch) {
+                        const matchTag = String(noTransMatch.tagName || '').toUpperCase();
+                        if (matchTag !== 'HTML' && matchTag !== 'BODY') return true;
+                    }
+                    return Boolean(el.closest('#sidebar-language-container, #quick-ref, #global-view-mode-switch'));
                 }
                 return false;
             };
