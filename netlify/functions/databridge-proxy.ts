@@ -1,5 +1,6 @@
 import type { Config } from "@netlify/functions";
 import { extractFlatRoute, normalizeBunkerArbitrageRequestBody } from "./_shared/databridge-routing-helper.mjs";
+import { stripSignedSessionHeaders } from "./_shared/session-token-helper.js";
 
 export { extractFlatRoute, normalizeBunkerArbitrageRequestBody };
 
@@ -68,6 +69,7 @@ function createForwardHeaders(req: Request, hasBody: boolean) {
   forwardHeaders.delete("content-length");
   forwardHeaders.delete("host");
   forwardHeaders.delete("accept-encoding");
+  stripSignedSessionHeaders(forwardHeaders);
 
   if (hasBody && !forwardHeaders.has("content-type")) {
     forwardHeaders.set("content-type", "application/json");

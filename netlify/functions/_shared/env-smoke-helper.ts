@@ -1,4 +1,5 @@
 import { isDemoOrBlockedEmail } from './blind-email-helper.js';
+import { getAuthTransitionFlags, getSessionSecretStatus } from './session-token-helper.js';
 
 // Diagnóstico de entorno de solo lectura. Nada de lo que devuelve este módulo contiene valores de
 // variables, correos ni mensajes de error crudos: solo estados, booleanos, nombres de clave y conteos.
@@ -59,11 +60,15 @@ export function checkEnvironment(env: EnvSource = process.env) {
     RESEND_FROM_EMAIL: { status: read(env, 'RESEND_FROM_EMAIL') ? 'ok' : 'fallback', critical: false } as EnvCheck,
     PUBLIC_APP_URL: checkPublicUrl(env),
     ALERT_EMAIL: checkAlertEmail(env),
+    SESSION_SECRET: { status: getSessionSecretStatus(env), critical: false } as EnvCheck,
   };
   return {
     ok: Object.values(checks).every((check) => !check.critical || ['ok', 'fallback'].includes(check.status)),
     checks,
-    flags: { ENABLE_BLIND_EMAIL_ALERTS: env.ENABLE_BLIND_EMAIL_ALERTS !== 'false' },
+    flags: {
+      ENABLE_BLIND_EMAIL_ALERTS: env.ENABLE_BLIND_EMAIL_ALERTS !== 'false',
+      ...getAuthTransitionFlags(env),
+    },
   };
 }
 

@@ -1,5 +1,11 @@
 import { Pool } from 'pg';
 import { getPool } from '../../../db/index.js';
+import {
+  findSignedSessionToken,
+  getAuthTransitionFlags,
+  isSignedSessionToken,
+  verifySessionToken,
+} from './session-token-helper.js';
 
 export interface OwnerSessionContext {
   userId: string;
@@ -17,6 +23,8 @@ export interface OwnerSessionContext {
   fiscalAddress?: string | null;
   contactEmail?: string | null;
   countryCode?: string | null;
+  /** Metadato interno no sensible: cómo se autenticó la petición. */
+  authMode?: 'signed' | 'legacy' | 'demo_fallback';
 }
 
 export interface AuthResult {
@@ -338,8 +346,20 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
   const queryUserId = url.searchParams.get('session_user_id') || url.searchParams.get('user_id') || '';
   const queryRole = url.searchParams.get('role')?.toUpperCase() || '';
 
-  const candidateId = tokenCandidate || xUserId || cookieUserId || queryUserId;
-  const candidateRole = xRole || cookieRole || queryRole;
+  // Un token scp1. decide por sí solo la petición: si no verifica, se rechaza sin modo legado ni demo.
+  const flags = getAuthTransitionFlags();
+  const signedToken = findSignedSessionToken(request);
+  const verified = signedToken ? verifySessionToken(signedToken) : null;
+  if (verified && !verified.ok) return null;
+  // Un scp1. solo es válido en Authorization o cookie; en x-user-id o en la URL no se acepta.
+  if (!verified && (isSignedSessionToken(xUserId) || isSignedSessionToken(queryUserId))) return null;
+
+  const signedUserId = verified?.ok ? verified.claims.sub : '';
+  const candidateId = signedUserId || tokenCandidate || xUserId || cookieUserId || queryUserId;
+  if (!signedUserId && candidateId && !flags.ALLOW_LEGACY_SESSION_AUTH) return null;
+  // Sin modo legado, el rol de una sesión firmada sale solo de BD: x-role no puede alterarlo.
+  const candidateRole = signedUserId && !flags.ALLOW_LEGACY_SESSION_AUTH ? '' : xRole || cookieRole || queryRole;
+  let authMode: OwnerSessionContext['authMode'] = signedUserId ? 'signed' : 'legacy';
 
   let orgCols = new Set<string>();
   try {
@@ -387,7 +407,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
     let res: any = null;
     if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(candidateId)) {
       res = await pool.query(`${query} WHERE u.id = $1 AND u.is_active = true;`, [candidateId]);
-    } else if (candidateId.includes('@')) {
+    } else if (!signedUserId && candidateId.includes('@')) {
       res = await pool.query(`${query} WHERE LOWER(u.email) = LOWER($1) AND u.is_active = true;`, [candidateId]);
     } else {
       try {
@@ -400,17 +420,19 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
   // Si no se proporcionó candidateId o es obsoleto/no existe en BD:
   // Fallback demo seguro por rol (salvo que esté desactivado explícitamente con DISABLE_DEMO_FALLBACK=true)
   if (rows.length === 0) {
+    // Token firmado válido pero usuario inexistente o inactivo: nunca cae a demo.
+    if (signedUserId) return null;
+
     const isAuthMe = url.pathname.toLowerCase().endsWith('/auth/me');
     // En /auth/me, si NO se proporcionó candidateId válido en BD ni una cabecera de rol explícita, NUNCA hacer fallback demo
     if (isAuthMe && !xRole) {
       return null;
     }
 
-    const allowDemoFallback = process.env.DISABLE_DEMO_FALLBACK !== 'true';
-
-    if (!allowDemoFallback) {
+    if (!flags.ALLOW_ANONYMOUS_DEMO_SESSION) {
       return null;
     }
+    authMode = 'demo_fallback';
 
     if (candidateRole === 'SUPER_ADMIN' || candidateRole === 'ADMIN') {
       const resAdmin = await pool.query(`${query} WHERE (u.role = 'SUPER_ADMIN' OR u.role = 'ADMIN') AND u.is_active = true LIMIT 1;`);
@@ -429,6 +451,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
           trialEndsAt: null,
           vettingStatus: 'VERIFIED',
           planTier: 'ADMIN',
+          authMode,
         };
       }
     } else if (candidateRole === 'CHARTERER' || (!candidateRole && url.pathname.includes('/charterer/'))) {
@@ -452,6 +475,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
           trialEndsAt: null,
           vettingStatus: 'VERIFIED',
           planTier: 'CHARTERER_60',
+          authMode,
         };
       }
     } else if (candidateRole === 'OWNER' || (!candidateRole && url.pathname.includes('/owner/'))) {
@@ -475,6 +499,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
           trialEndsAt: null,
           vettingStatus: 'VERIFIED',
           planTier: 'OWNER',
+          authMode,
         };
       }
     } else if (candidateRole === 'BROKER') {
@@ -494,6 +519,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
           trialEndsAt: null,
           vettingStatus: 'VERIFIED',
           planTier: 'BROKER',
+          authMode,
         };
       }
     } else {
@@ -516,6 +542,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
           trialEndsAt: null,
           vettingStatus: 'VERIFIED',
           planTier: 'ADMIN',
+          authMode,
         };
       }
     }
@@ -569,6 +596,7 @@ export async function extractOwnerSession(request: Request): Promise<OwnerSessio
     contactEmail: row.contact_email || null,
     countryCode: row.country_code || null,
     linkedCompanyId: row.linked_company_id || null,
+    authMode,
   };
 }
 

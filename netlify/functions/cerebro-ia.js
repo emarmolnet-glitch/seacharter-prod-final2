@@ -1,5 +1,6 @@
 import chatAssistant from "./chat-assistant.js";
 import { extractOwnerSession } from "./_shared/owner-auth-helper.js";
+import { isSignedSessionToken } from "./_shared/session-token-helper.js";
 import { calcularDss } from "./_shared/dss-calculations.mjs";
 import { parseOperationalRate } from "./_shared/calculator-autofill-reasoning.mjs";
 
@@ -673,7 +674,8 @@ export async function processRequest(request, context) {
         }
 
         const incomingAuth = getHeader(request, "authorization");
-        if (incomingAuth) {
+        // El token de sesión firmado no debe salir hacia el servicio externo.
+        if (incomingAuth && !isSignedSessionToken(incomingAuth.replace(/^bearer\s+/i, ''))) {
             fetchOptions.headers["authorization"] = incomingAuth;
         }
 
