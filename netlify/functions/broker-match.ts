@@ -251,6 +251,59 @@ async function resolveCountryForPort(portInput: string, explicitCountry = ""): P
   return "";
 }
 
+export function buildTargetBrokerMatchUrl(
+  requestUrl: URL,
+  resolvedLoadCountry: string,
+  resolvedDischCountry: string,
+  dataBridgeOrigin: string = DEFAULT_DATA_BRIDGE_ORIGIN
+): URL {
+  const polParam =
+    requestUrl.searchParams.get("polName") ||
+    requestUrl.searchParams.get("pol") ||
+    requestUrl.searchParams.get("loadPort") ||
+    "";
+  const podParam =
+    requestUrl.searchParams.get("podName") ||
+    requestUrl.searchParams.get("pod") ||
+    requestUrl.searchParams.get("dischargePort") ||
+    "";
+  const scope = (requestUrl.searchParams.get("scope") || "").trim().toLowerCase();
+  const manualCountryFilter = requestUrl.searchParams.get("manualCountryFilter") === "true";
+
+  const targetUrl = new URL("/api/broker-match", dataBridgeOrigin.replace(/\/+$/, "") + "/");
+  targetUrl.search = requestUrl.search;
+
+  if (polParam) targetUrl.searchParams.set("polName", polParam);
+  if (podParam) targetUrl.searchParams.set("podName", podParam);
+
+  if (scope === "owners" && !manualCountryFilter) {
+    targetUrl.searchParams.delete("loadCountry");
+    targetUrl.searchParams.delete("dischargeCountry");
+    targetUrl.searchParams.delete("polCountry");
+    targetUrl.searchParams.delete("podCountry");
+  } else if (scope === "agents" || manualCountryFilter) {
+    if (resolvedLoadCountry) {
+      targetUrl.searchParams.set("loadCountry", resolvedLoadCountry);
+      targetUrl.searchParams.set("polCountry", resolvedLoadCountry);
+    }
+    if (resolvedDischCountry) {
+      targetUrl.searchParams.set("dischargeCountry", resolvedDischCountry);
+      targetUrl.searchParams.set("podCountry", resolvedDischCountry);
+    }
+  } else {
+    targetUrl.searchParams.delete("loadCountry");
+    targetUrl.searchParams.delete("dischargeCountry");
+    targetUrl.searchParams.delete("polCountry");
+    targetUrl.searchParams.delete("podCountry");
+  }
+
+  if (targetUrl.searchParams.get("corridor")?.toUpperCase() === "ALL") {
+    targetUrl.searchParams.delete("corridor");
+  }
+
+  return targetUrl;
+}
+
 export default async function handler(request: Request) {
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers });
@@ -288,13 +341,12 @@ export default async function handler(request: Request) {
       process.env.VITE_DATA_BRIDGE_API_URL ||
       DEFAULT_DATA_BRIDGE_ORIGIN;
 
-    const targetUrl = new URL("/api/broker-match", dataBridgeOrigin.replace(/\/+$/, "") + "/");
-    targetUrl.search = requestUrl.search;
-
-    if (polParam) targetUrl.searchParams.set("polName", polParam);
-    if (podParam) targetUrl.searchParams.set("podName", podParam);
-    if (resolvedLoadCountry) targetUrl.searchParams.set("loadCountry", resolvedLoadCountry);
-    if (resolvedDischCountry) targetUrl.searchParams.set("dischargeCountry", resolvedDischCountry);
+    const targetUrl = buildTargetBrokerMatchUrl(
+      requestUrl,
+      resolvedLoadCountry,
+      resolvedDischCountry,
+      dataBridgeOrigin
+    );
 
     const forwardHeaders = new Headers({
       Accept: "application/json",
