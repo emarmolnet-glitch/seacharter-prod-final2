@@ -602,11 +602,11 @@ function PostFixtureLaytimeDrawerContent({
         html body.theme-light #post-fixture-drawer-root .pf-cta-blue,
         [data-theme="light"] #post-fixture-drawer-root button.pf-cta-blue,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-blue {
-          background: #2563eb !important;
-          background-color: #2563eb !important;
+          background: #eff6ff !important;
+          background-color: #eff6ff !important;
           background-image: none !important;
-          border-color: #1d4ed8 !important;
-          color: #ffffff !important;
+          border: 2px solid #2563eb !important;
+          color: #1d4ed8 !important;
         }
         html body #post-fixture-drawer-root button.pf-cta-blue:hover,
         html body #post-fixture-drawer-root .pf-cta-blue:hover,
@@ -614,9 +614,11 @@ function PostFixtureLaytimeDrawerContent({
         html body.theme-light #post-fixture-drawer-root .pf-cta-blue:hover,
         [data-theme="light"] #post-fixture-drawer-root button.pf-cta-blue:hover,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-blue:hover {
-          background: #1d4ed8 !important;
-          background-color: #1d4ed8 !important;
+          background: #dbeafe !important;
+          background-color: #dbeafe !important;
           background-image: none !important;
+          border: 2px solid #1d4ed8 !important;
+          color: #1d4ed8 !important;
         }
         html body #post-fixture-drawer-root .pf-cta-blue *,
         html body #post-fixture-drawer-root .pf-cta-blue span,
@@ -630,7 +632,7 @@ function PostFixtureLaytimeDrawerContent({
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-blue span,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-blue i,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-blue svg {
-          color: #ffffff !important;
+          color: #1d4ed8 !important;
         }
 
         html body #post-fixture-drawer-root button.pf-cta-emerald,
@@ -639,11 +641,11 @@ function PostFixtureLaytimeDrawerContent({
         html body.theme-light #post-fixture-drawer-root .pf-cta-emerald,
         [data-theme="light"] #post-fixture-drawer-root button.pf-cta-emerald,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-emerald {
-          background: #059669 !important;
-          background-color: #059669 !important;
+          background: #ecfdf5 !important;
+          background-color: #ecfdf5 !important;
           background-image: none !important;
-          border-color: #047857 !important;
-          color: #ffffff !important;
+          border: 2px solid #059669 !important;
+          color: #047857 !important;
         }
         html body #post-fixture-drawer-root button.pf-cta-emerald:hover,
         html body #post-fixture-drawer-root .pf-cta-emerald:hover,
@@ -651,9 +653,11 @@ function PostFixtureLaytimeDrawerContent({
         html body.theme-light #post-fixture-drawer-root .pf-cta-emerald:hover,
         [data-theme="light"] #post-fixture-drawer-root button.pf-cta-emerald:hover,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-emerald:hover {
-          background: #047857 !important;
-          background-color: #047857 !important;
+          background: #d1fae5 !important;
+          background-color: #d1fae5 !important;
           background-image: none !important;
+          border: 2px solid #047857 !important;
+          color: #047857 !important;
         }
         html body #post-fixture-drawer-root .pf-cta-emerald *,
         html body #post-fixture-drawer-root .pf-cta-emerald span,
@@ -667,7 +671,7 @@ function PostFixtureLaytimeDrawerContent({
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-emerald span,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-emerald i,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-emerald svg {
-          color: #ffffff !important;
+          color: #047857 !important;
         }
 
         html body #post-fixture-drawer-root button.pf-cta-amber,
@@ -676,11 +680,11 @@ function PostFixtureLaytimeDrawerContent({
         html body.theme-light #post-fixture-drawer-root .pf-cta-amber,
         [data-theme="light"] #post-fixture-drawer-root button.pf-cta-amber,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-amber {
-          background: #d97706 !important;
-          background-color: #d97706 !important;
+          background: #fffbeb !important;
+          background-color: #fffbeb !important;
           background-image: none !important;
-          border-color: #b45309 !important;
-          color: #ffffff !important;
+          border: 2px solid #d97706 !important;
+          color: #b45309 !important;
         }
         html body #post-fixture-drawer-root button.pf-cta-amber:hover,
         html body #post-fixture-drawer-root .pf-cta-amber:hover,
@@ -688,9 +692,11 @@ function PostFixtureLaytimeDrawerContent({
         html body.theme-light #post-fixture-drawer-root .pf-cta-amber:hover,
         [data-theme="light"] #post-fixture-drawer-root button.pf-cta-amber:hover,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-amber:hover {
-          background: #b45309 !important;
-          background-color: #b45309 !important;
+          background: #fef3c7 !important;
+          background-color: #fef3c7 !important;
           background-image: none !important;
+          border: 2px solid #b45309 !important;
+          color: #b45309 !important;
         }
         html body #post-fixture-drawer-root .pf-cta-amber *,
         html body #post-fixture-drawer-root .pf-cta-amber span,
@@ -704,7 +710,46 @@ function PostFixtureLaytimeDrawerContent({
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-amber span,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-amber i,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-amber svg {
-          color: #ffffff !important;
+          color: #b45309 !important;
+        }
+
+        html body #post-fixture-drawer-root button.pf-cta-purple,
+        html body #post-fixture-drawer-root .pf-cta-purple,
+        html body.theme-light #post-fixture-drawer-root button.pf-cta-purple,
+        html body.theme-light #post-fixture-drawer-root .pf-cta-purple,
+        [data-theme="light"] #post-fixture-drawer-root button.pf-cta-purple,
+        [data-theme="light"] #post-fixture-drawer-root .pf-cta-purple {
+          background: #faf5ff !important;
+          background-color: #faf5ff !important;
+          background-image: none !important;
+          border: 2px solid #9333ea !important;
+          color: #7e22ce !important;
+        }
+        html body #post-fixture-drawer-root button.pf-cta-purple:hover,
+        html body #post-fixture-drawer-root .pf-cta-purple:hover,
+        html body.theme-light #post-fixture-drawer-root button.pf-cta-purple:hover,
+        html body.theme-light #post-fixture-drawer-root .pf-cta-purple:hover,
+        [data-theme="light"] #post-fixture-drawer-root button.pf-cta-purple:hover,
+        [data-theme="light"] #post-fixture-drawer-root .pf-cta-purple:hover {
+          background: #f3e8ff !important;
+          background-color: #f3e8ff !important;
+          background-image: none !important;
+          border: 2px solid #7e22ce !important;
+          color: #7e22ce !important;
+        }
+        html body #post-fixture-drawer-root .pf-cta-purple *,
+        html body #post-fixture-drawer-root .pf-cta-purple span,
+        html body #post-fixture-drawer-root .pf-cta-purple i,
+        html body #post-fixture-drawer-root .pf-cta-purple svg,
+        html body.theme-light #post-fixture-drawer-root .pf-cta-purple *,
+        html body.theme-light #post-fixture-drawer-root .pf-cta-purple span,
+        html body.theme-light #post-fixture-drawer-root .pf-cta-purple i,
+        html body.theme-light #post-fixture-drawer-root .pf-cta-purple svg,
+        [data-theme="light"] #post-fixture-drawer-root .pf-cta-purple *,
+        [data-theme="light"] #post-fixture-drawer-root .pf-cta-purple span,
+        [data-theme="light"] #post-fixture-drawer-root .pf-cta-purple i,
+        [data-theme="light"] #post-fixture-drawer-root .pf-cta-purple svg {
+          color: #7e22ce !important;
         }
 
         html body #post-fixture-drawer-root button.pf-cta-rose,
@@ -713,11 +758,11 @@ function PostFixtureLaytimeDrawerContent({
         html body.theme-light #post-fixture-drawer-root .pf-cta-rose,
         [data-theme="light"] #post-fixture-drawer-root button.pf-cta-rose,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-rose {
-          background: #e11d48 !important;
-          background-color: #e11d48 !important;
+          background: #fff1f2 !important;
+          background-color: #fff1f2 !important;
           background-image: none !important;
-          border-color: #be123c !important;
-          color: #ffffff !important;
+          border: 2px solid #e11d48 !important;
+          color: #be123c !important;
         }
         html body #post-fixture-drawer-root button.pf-cta-rose:hover,
         html body #post-fixture-drawer-root .pf-cta-rose:hover,
@@ -725,9 +770,11 @@ function PostFixtureLaytimeDrawerContent({
         html body.theme-light #post-fixture-drawer-root .pf-cta-rose:hover,
         [data-theme="light"] #post-fixture-drawer-root button.pf-cta-rose:hover,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-rose:hover {
-          background: #be123c !important;
-          background-color: #be123c !important;
+          background: #ffe4e6 !important;
+          background-color: #ffe4e6 !important;
           background-image: none !important;
+          border: 2px solid #be123c !important;
+          color: #be123c !important;
         }
         html body #post-fixture-drawer-root .pf-cta-rose *,
         html body #post-fixture-drawer-root .pf-cta-rose span,
@@ -741,7 +788,7 @@ function PostFixtureLaytimeDrawerContent({
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-rose span,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-rose i,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-rose svg {
-          color: #ffffff !important;
+          color: #be123c !important;
         }
 
         html body #post-fixture-drawer-root button.pf-cta-slate,
@@ -750,11 +797,11 @@ function PostFixtureLaytimeDrawerContent({
         html body.theme-light #post-fixture-drawer-root .pf-cta-slate,
         [data-theme="light"] #post-fixture-drawer-root button.pf-cta-slate,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-slate {
-          background: #475569 !important;
-          background-color: #475569 !important;
+          background: #f1f5f9 !important;
+          background-color: #f1f5f9 !important;
           background-image: none !important;
-          border-color: #334155 !important;
-          color: #ffffff !important;
+          border: 2px solid #334155 !important;
+          color: #0f172a !important;
         }
         html body #post-fixture-drawer-root button.pf-cta-slate:hover,
         html body #post-fixture-drawer-root .pf-cta-slate:hover,
@@ -762,9 +809,11 @@ function PostFixtureLaytimeDrawerContent({
         html body.theme-light #post-fixture-drawer-root .pf-cta-slate:hover,
         [data-theme="light"] #post-fixture-drawer-root button.pf-cta-slate:hover,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-slate:hover {
-          background: #334155 !important;
-          background-color: #334155 !important;
+          background: #e2e8f0 !important;
+          background-color: #e2e8f0 !important;
           background-image: none !important;
+          border: 2px solid #0f172a !important;
+          color: #0f172a !important;
         }
         html body #post-fixture-drawer-root .pf-cta-slate *,
         html body #post-fixture-drawer-root .pf-cta-slate span,
@@ -778,7 +827,7 @@ function PostFixtureLaytimeDrawerContent({
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-slate span,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-slate i,
         [data-theme="light"] #post-fixture-drawer-root .pf-cta-slate svg {
-          color: #ffffff !important;
+          color: #0f172a !important;
         }
       `}</style>
 

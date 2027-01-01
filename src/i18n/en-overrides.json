@@ -321,5 +321,8 @@
   "Borrador (Open)": "Draft (Open)",
   "Enviado a Partes (Submitted)": "Sent to Parties (Submitted)",
   "Conforme / Liquidado (Agreed)": "Agreed / Settled (Agreed)",
-  "Desglose Cronológico de Plancha Acumulada": "Chronological Breakdown of Accumulated Laytime"
+  "Desglose Cronológico de Plancha Acumulada": "Chronological Breakdown of Accumulated Laytime",
+  "Incompatible para carga seca": "Incompatible with dry cargo",
+  "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca": "Technical incompatibility: Tanker vessel not compatible with dry cargo",
+  "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca.": "Technical incompatibility: Tanker vessel not compatible with dry cargo."
 }

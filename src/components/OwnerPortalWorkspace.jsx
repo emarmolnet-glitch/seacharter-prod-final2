@@ -5,6 +5,7 @@ import { getStipulatedClauses } from '../dry-bulk-clause-matrix.js';
 import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import LiveNegotiationDrawer from './LiveNegotiationDrawer.jsx';
+import PostFixtureLaytimeDrawer from './PostFixtureLaytimeDrawer.jsx';
 import { notifyError, notifySuccess, notifyWarning, notifyInfo } from '../utils/appNotifier.mjs';
 import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
 import { useCommercialPortalLang, tPortal as commercialTPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
@@ -1020,6 +1021,7 @@ export function OwnerPortalWorkspace() {
   const [ownerRecapsList, setOwnerRecapsList] = useState([]);
   const [copiedOwnerRecapId, setCopiedOwnerRecapId] = useState(null);
   const [negotiationCargo, setNegotiationCargo] = useState(null);
+  const [postFixtureCargo, setPostFixtureCargo] = useState(null);
   const [fleet, setFleet] = useState([]);
   const [voyages, setVoyages] = useState([]);
   const [inquiries, setInquiries] = useState([]);
@@ -7669,6 +7671,18 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
+                                      setPostFixtureCargo(inq);
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-600 hover:text-white border border-blue-200 transition cursor-pointer shadow-2xs whitespace-nowrap flex items-center gap-1"
+                                    title={tPortal('📋 Post-Fixture · NOR/SOF', lang)}
+                                  >
+                                    <span>📋</span>
+                                    <span>{tPortal('Post-Fixture · NOR/SOF', lang)}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
                                       setSelectedInquiryId(inq.id);
                                       if (hasUnread) markInquirySeenHandler(inq.id);
                                     }}
@@ -7817,6 +7831,16 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
                           >
                             <span>⏱️</span>
                             <span>{tPortal('Negociación Viva', lang)}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setPostFixtureCargo(inq)}
+                            className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                            title={tPortal('📋 Post-Fixture · NOR/SOF', lang)}
+                          >
+                            <span>📋</span>
+                            <span>{tPortal('Post-Fixture · NOR/SOF', lang)}</span>
                           </button>
 
                           <button
@@ -11081,6 +11105,12 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         isOpen={Boolean(negotiationCargo)}
         onClose={() => setNegotiationCargo(null)}
         cargo={negotiationCargo}
+        userRole="OWNER"
+      />
+      <PostFixtureLaytimeDrawer
+        isOpen={Boolean(postFixtureCargo)}
+        onClose={() => setPostFixtureCargo(null)}
+        cargo={postFixtureCargo}
         userRole="OWNER"
       />
     </div>

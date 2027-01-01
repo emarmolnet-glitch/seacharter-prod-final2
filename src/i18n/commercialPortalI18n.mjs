@@ -943,7 +943,10 @@ export const COMMERCIAL_PORTAL_TRANSLATIONS = {
   "Declarar Fallido (Subjects No Levantados)": "Declare Failed (Subjects Not Lifted)",
   "Levantando...": "Lifting...",
   "Levantar Subjects (Clean Fixed)": "Lift Subjects (Clean Fixed)",
-  "Negociación Clean Fixed registrada. Puede formalizar el Fixture en el Pipeline.": "Clean Fixed negotiation recorded. You can formalize the Fixture in Pipeline."
+  "Negociación Clean Fixed registrada. Puede formalizar el Fixture en el Pipeline.": "Clean Fixed negotiation recorded. You can formalize the Fixture in Pipeline.",
+  "Incompatible para carga seca": "Incompatible with dry cargo",
+  "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca": "Technical incompatibility: Tanker vessel not compatible with dry cargo",
+  "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca.": "Technical incompatibility: Tanker vessel not compatible with dry cargo."
 };
 
 // Build reverse dictionary for bidirectional support (EN -> ES)
@@ -2047,11 +2050,20 @@ export const COMMERCIAL_PORTAL_FR_TRANSLATIONS = {
   "Declarar Fallido (Subjects No Levantados)": "Déclarer Échoué (Subjects Non Levés)",
   "Levantando...": "Levée en cours...",
   "Levantar Subjects (Clean Fixed)": "Lever les Subjects (Clean Fixed)",
-  "Negociación Clean Fixed registrada. Puede formalizar el Fixture en el Pipeline.": "Négociation Clean Fixed enregistrée. Vous pouvez formaliser le Fixture dans le Pipeline."
+  "Negociación Clean Fixed registrada. Puede formalizar el Fixture en el Pipeline.": "Négociation Clean Fixed enregistrée. Vous pouvez formaliser le Fixture dans le Pipeline.",
+  "Incompatible para carga seca": "Incompatible avec cargaison sèche",
+  "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca": "Incompatibilité technique : Navire-citerne non compatible avec cargaison sèche",
+  "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca.": "Incompatibilité technique : Navire-citerne non compatible avec cargaison sèche."
 };
 
 // Dynamic regex pattern helpers for patterns with variables
 const DYNAMIC_PATTERNS = [
+  {
+    pattern: /^Incompatibilidad técnica:\s*Buque cisterna\/tanque\s*\(([^)]+)\)\s*no compatible con carga seca\s*\(([^)]+)\)\.?$/i,
+    translateEn: (m) => `Technical incompatibility: Tanker vessel (${m[1]}) not compatible with dry cargo (${m[2]}).`,
+    translateEs: (m) => `Incompatibilidad técnica: Buque cisterna/tanque (${m[1]}) no compatible con carga seca (${m[2]}).`,
+    translateFr: (m) => `Incompatibilité technique : Navire-citerne (${m[1]}) non compatible avec cargaison sèche (${m[2]}).`
+  },
   // +N nuevas / +N new
   {
     pattern: /^\+(\d+)\s+nuevas?$/i,

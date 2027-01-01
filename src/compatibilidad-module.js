@@ -626,12 +626,21 @@ class CompatibilityModuleManager {
     renderRadarPolToolbar(op) {
         const isCharterer = isChartererUser();
         const isBrokerOrAdmin = isBrokerOrAdminUser();
-        const summary = this.radarPolSummary || {
-            totalCandidates: this.currentMatches?.length || 0,
-            ballastCount: (this.currentMatches || []).filter(m => m.radarLive?.isBallast || m.loadState === 'BALLAST').length,
-            anchoredCount: (this.currentMatches || []).filter(m => m.radarLive?.isAnchored || m.radarLive?.speedKnots < 0.5).length,
-            portalOwnerCount: 0,
-            crmEmailReadyCount: 0,
+        const compatibleMatches = (this.currentMatches || []).filter(m => m.compatibilityScore > 0);
+        const unifiedBallastCount = compatibleMatches.filter(m => {
+            const status = this.resolveVesselOpenness(m)?.status;
+            return status === 'BALLASTER';
+        }).length;
+        const unifiedAnchoredCount = compatibleMatches.filter(m => {
+            return m.radarLive?.isAnchored || m.isAnchored || (Number(m.radarLive?.speedKnots ?? m.speedKnots ?? 0) < 0.5);
+        }).length;
+
+        const summary = {
+            totalCandidates: compatibleMatches.length || this.currentMatches?.length || 0,
+            ballastCount: unifiedBallastCount,
+            anchoredCount: unifiedAnchoredCount,
+            portalOwnerCount: this.radarPolSummary?.portalOwnerCount ?? this.radarPolSummary?.portal_owner_count ?? 0,
+            crmEmailReadyCount: this.radarPolSummary?.crmEmailReadyCount ?? this.radarPolSummary?.crm_email_ready_count ?? 0,
         };
 
         const polVal = this.polQuery || op.polName || '';
@@ -971,10 +980,11 @@ class CompatibilityModuleManager {
                         const vesselClassOrType = item.neonDbMaster?.vesselType || item.tipo_buque || item.categoria_buque || item.vesselType || "General Cargo";
                         const dynamicTagLabel = `${item.compatibilityScore}% - ${item.name} - ${vesselClassOrType}`;
 
-                        const speed = Number(item.speed ?? item.serviceSpeedKnots ?? item.radarLive?.speedKnots ?? item.speedKnots ?? 0);
+                        const isAnchored = Boolean(item.radarLive?.isAnchored || item.isAnchored || item.status === 'FONDEADO');
+                        const speed = isAnchored ? 0.0 : Number(item.speed ?? item.serviceSpeedKnots ?? item.radarLive?.speedKnots ?? item.speedKnots ?? 0);
                         const course = Number(item.radarLive?.headingDeg ?? item.headingDeg ?? item.heading ?? 0);
-                        const speedText = speed < 0.5 ? "0.0 kts (Fondeado)" : `${speed.toFixed(1)} kts / ${course}°`;
-                        const operationalStatusText = speed < 0.5 ? "⚓ Fondeado / En espera en puerto" : `🚢 Navegando hacia zona (${speed.toFixed(1)} kts)`;
+                        const speedText = (isAnchored || speed < 0.5) ? "0.0 kts" : `${speed.toFixed(1)} kts / ${course}°`;
+                        const operationalStatusText = (isAnchored || speed < 0.5) ? "Fondeado en zona" : `Navegando hacia zona (${speed.toFixed(1)} kts)`;
 
                         const maxDraft = Number(item.loadCondition?.maxDraftMeters ?? item.radarLive?.maxDraftMeters ?? item.maxDraftMeters ?? item.neonDbMaster?.draftMeters ?? item.draftMeters ?? 0);
                         let curDraft = Number(item.loadCondition?.currentDraftMeters ?? item.radarLive?.currentDraftMeters ?? item.currentDraftMeters ?? item.draught ?? item.currentDraft ?? 0);
@@ -1027,8 +1037,10 @@ class CompatibilityModuleManager {
                                             <span>${item.neonDbMaster?.vesselType || 'General Cargo'}</span>
                                         ` : `
                                             <span class="font-mono text-blue-700 font-bold">IMO ${item.imo}</span>
-                                            <span>•</span>
-                                            <span>MMSI ${item.mmsi}</span>
+                                            ${item.mmsi ? `
+                                                <span>•</span>
+                                                <span>MMSI ${item.mmsi}</span>
+                                            ` : ''}
                                         `}
                                     </div>
                                 </div>
@@ -1872,9 +1884,10 @@ class CompatibilityModuleManager {
             const distNm = Number(v.distance_nm ?? v.distance_nm_to_pol ?? 0);
             const dwt = Number(v.dwt || 0);
             const draft = Number(v.draft_meters || 0);
-            const speed = Number(v.speed_knots || 0);
             const isBallast = v.load_condition === 'BALLAST';
             const isAnchored = Boolean(v.is_anchored || v.status === 'FONDEADO');
+            const speed = isAnchored ? 0.0 : Number(v.speed_knots || 0);
+            const mmsi = isCharterer ? null : (v.mmsi || v.mmsi_number || null);
 
             let score = 88;
             if (cargoVol > 0 && dwt > 0) {
@@ -1917,6 +1930,7 @@ class CompatibilityModuleManager {
             return {
                 id: v.id || imoKey,
                 imo: imoKey,
+                mmsi,
                 name: displayName,
                 isBlind: isCharterer,
                 dwt,
@@ -1929,9 +1943,9 @@ class CompatibilityModuleManager {
                     latitude: v.latitude,
                     longitude: v.longitude,
                     distancePolNm: Math.round(distNm),
-                    speedKnots: speed,
+                    speedKnots: isAnchored ? 0.0 : speed,
                     navStatus: isAnchored ? '⚓ Fondeado / En espera' : (isBallast ? '🔵 En lastre' : '🚢 Navegando'),
-                    operationalStatus: isAnchored ? '⚓ Fondeado / En espera' : (isBallast ? '🔵 En lastre hacia POL' : '🚢 Navegando hacia zona'),
+                    operationalStatus: isAnchored ? '⚓ Fondeado en zona' : (isBallast ? '🔵 En lastre hacia POL' : '🚢 Navegando hacia zona'),
                     polZone: activeOp.polName,
                     destination: isCharterer ? null : v.current_destination,
                     currentDraftMeters: v.current_draught_m || (draft > 0 ? (isBallast ? draft * 0.6 : draft * 0.9) : 0),

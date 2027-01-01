@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
 import LiveNegotiationDrawer from './LiveNegotiationDrawer.jsx';
+import PostFixtureLaytimeDrawer from './PostFixtureLaytimeDrawer.jsx';
 import { notifySuccess, notifyError, notifyWarning, notifyInfo, confirmApp } from '../utils/appNotifier.mjs';
 import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
 import { useCommercialPortalLang, tPortal as commercialTPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
@@ -287,6 +288,7 @@ export default function ShipperPortalWorkspace() {
   const [inquiryFilter, setInquiryFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'QUOTED' | 'REJECTED'
   const [selectedShipperInquiryId, setSelectedShipperInquiryId] = useState(null);
   const [negotiationCargo, setNegotiationCargo] = useState(null);
+  const [postFixtureCargo, setPostFixtureCargo] = useState(null);
   const selectedShipperInquiry = useMemo(() => {
     if (!selectedShipperInquiryId) return null;
     return inquiries.find((i) => String(i.id) === String(selectedShipperInquiryId)) || null;
@@ -3732,6 +3734,18 @@ Departamento de Fletamentos
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
+                                      setPostFixtureCargo(inq);
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-600 hover:text-white border border-blue-200 transition cursor-pointer shadow-2xs whitespace-nowrap flex items-center gap-1"
+                                    title={tPortal('📋 Post-Fixture · NOR/SOF', lang)}
+                                  >
+                                    <span>📋</span>
+                                    <span>{tPortal('Post-Fixture · NOR/SOF', lang)}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
                                       setSelectedShipperInquiryId(inq.id);
                                       if (isUnread) markInquirySeenHandler(inq.id);
                                     }}
@@ -3872,6 +3886,16 @@ Departamento de Fletamentos
                           >
                             <span>⏱️</span>
                             <span>{tPortal('Negociación Viva', lang)}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setPostFixtureCargo(inq)}
+                            className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                            title={tPortal('📋 Post-Fixture · NOR/SOF', lang)}
+                          >
+                            <span>📋</span>
+                            <span>{tPortal('Post-Fixture · NOR/SOF', lang)}</span>
                           </button>
 
                           <button
@@ -7571,6 +7595,12 @@ Departamento de Fletamentos
         isOpen={Boolean(negotiationCargo)}
         onClose={() => setNegotiationCargo(null)}
         cargo={negotiationCargo}
+        userRole="CHARTERER"
+      />
+      <PostFixtureLaytimeDrawer
+        isOpen={Boolean(postFixtureCargo)}
+        onClose={() => setPostFixtureCargo(null)}
+        cargo={postFixtureCargo}
         userRole="CHARTERER"
       />
     </div>

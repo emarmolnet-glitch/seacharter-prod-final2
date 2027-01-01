@@ -2270,5 +2270,8 @@ export const FR_DICT = {
   "Enviado a Partes (Submitted)": "Envoyé aux Parties (Submitted)",
   "Conforme / Liquidado (Agreed)": "Conforme / Réglé (Agreed)",
   "Desglose Cronológico de Plancha Acumulada": "Ventilation Chronologique de la Starie Cumulée",
+  "Incompatible para carga seca": "Incompatible avec cargaison sèche",
+  "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca": "Incompatibilité technique : Navire-citerne non compatible avec cargaison sèche",
+  "Incompatibilidad técnica: Buque cisterna/tanque no compatible con carga seca.": "Incompatibilité technique : Navire-citerne non compatible avec cargaison sèche.",
 };
 export default FR_DICT;
