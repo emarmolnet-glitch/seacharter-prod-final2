@@ -6,6 +6,7 @@ import OwnerChartererTrustBadge from './OwnerChartererTrustBadge.jsx';
 import ShipperKycOnboardingModal from './ShipperKycOnboardingModal.jsx';
 import LiveNegotiationDrawer from './LiveNegotiationDrawer.jsx';
 import PostFixtureLaytimeDrawer from './PostFixtureLaytimeDrawer.jsx';
+import BlindAlertsBell from './BlindAlertsBell.jsx';
 import { notifyError, notifySuccess, notifyWarning, notifyInfo } from '../utils/appNotifier.mjs';
 import { maritimeAlert, maritimeConfirm } from '../utils/maritimeDialogs.mjs';
 import { useCommercialPortalLang, tPortal as commercialTPortal, getMaritimeApiHeaders } from '../i18n/commercialPortalI18n.mjs';
@@ -5535,6 +5536,56 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
     } catch (_) {}
   }, [fleet.length, unreadCount, inquiries, mergedVoyages.length, mergedOwnerRecaps.length]);
 
+  // Abre el expediente de una alerta ciega reutilizando los cajones existentes
+  const handleOpenAlertTarget = useCallback((alert) => {
+    if (!alert) return;
+    const targetCargoId = alert.cargo_id || alert.metadata_json?.cargo_id;
+    const targetRef = alert.reference_code || alert.metadata_json?.reference_code;
+    if (!targetCargoId && !targetRef) return;
+
+    // Prioriza la coincidencia por id de carga sobre la de referencia
+    const findByKeys = (list, keys) => {
+      for (const target of [targetCargoId, targetRef]) {
+        if (!target) continue;
+        const hit = (Array.isArray(list) ? list : []).find((item) => item && keys.some((k) => item[k] && String(item[k]) === String(target)));
+        if (hit) return hit;
+      }
+      return null;
+    };
+
+    let targetCargo = findByKeys(inquiries, ['id', 'cargo_id', 'cargoId', 'reference', 'reference_code', 'referenceCode', 'cargo_reference']);
+    if (!targetCargo && alert.module === 'POST_FIXTURE') {
+      const voy = findByKeys(voyages, ['id', 'voyage_id', 'contract_ref']);
+      if (voy) {
+        targetCargo = {
+          id: voy.id || voy.contract_ref || voy.voyage_id,
+          reference: voy.contract_ref || targetRef || targetCargoId,
+          referenceCode: voy.contract_ref || targetRef || targetCargoId,
+          vessel_name: voy.vessel_name,
+          pol_name: voy.pol_name,
+          pod_name: voy.pod_name,
+          cargo_quantity_mt: voy.cargo_quantity_mt,
+          quantity_mt: voy.cargo_quantity_mt,
+        };
+      }
+    }
+    if (!targetCargo) {
+      targetCargo = { id: targetCargoId || targetRef, reference: targetRef || targetCargoId, referenceCode: targetRef || targetCargoId };
+    } else if (targetCargoId && String(targetCargo.id) !== String(targetCargoId)) {
+      // Los cajones consultan por cargo_id: conservar el de la alerta si la coincidencia fue por otro campo
+      targetCargo = { ...targetCargo, id: targetCargoId };
+    }
+
+    if (alert.module === 'NEGOTIATION') {
+      setPostFixtureCargo(null);
+      setNegotiationCargo(targetCargo);
+    } else if (alert.module === 'POST_FIXTURE') {
+      setNegotiationCargo(null);
+      setPostFixtureViewMode('drawer');
+      setPostFixtureCargo(targetCargo);
+    }
+  }, [inquiries, voyages]);
+
   return (
     <div className="w-full h-full flex-1 min-h-0 flex flex-col font-sans select-none overflow-hidden" style={{ backgroundColor: activeTab === 'control' ? '#f8fafc' : '#0B3040' }}>
       {/* ========================================================================= */}
@@ -5571,7 +5622,9 @@ Fecha de Emisión: ${new Date().toISOString().slice(0, 10)}
         </div>
 
         {/* Píldoras y Desplegables de Cabecera */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center justify-end flex-wrap gap-2 shrink-0 max-w-full">
+          <BlindAlertsBell userRole="OWNER" onSelectAlert={handleOpenAlertTarget} />
+
           {/* Píldora Checklist & Decisión */}
           <button
             type="button"
