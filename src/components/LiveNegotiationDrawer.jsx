@@ -420,11 +420,11 @@ export default function LiveNegotiationDrawer({
         html body.theme-light #live-negotiation-drawer-root .lnd-cta-blue,
         [data-theme="light"] #live-negotiation-drawer-root button.lnd-cta-blue,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-blue {
-          background: #2563eb !important;
-          background-color: #2563eb !important;
+          background: #eff6ff !important;
+          background-color: #eff6ff !important;
           background-image: none !important;
-          border-color: #1d4ed8 !important;
-          color: #ffffff !important;
+          border: 2px solid #2563eb !important;
+          color: #1d4ed8 !important;
         }
         html body #live-negotiation-drawer-root button.lnd-cta-blue:hover,
         html body #live-negotiation-drawer-root .lnd-cta-blue:hover,
@@ -432,9 +432,11 @@ export default function LiveNegotiationDrawer({
         html body.theme-light #live-negotiation-drawer-root .lnd-cta-blue:hover,
         [data-theme="light"] #live-negotiation-drawer-root button.lnd-cta-blue:hover,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-blue:hover {
-          background: #1d4ed8 !important;
-          background-color: #1d4ed8 !important;
+          background: #dbeafe !important;
+          background-color: #dbeafe !important;
           background-image: none !important;
+          border: 2px solid #1d4ed8 !important;
+          color: #1d4ed8 !important;
         }
         html body #live-negotiation-drawer-root .lnd-cta-blue *,
         html body #live-negotiation-drawer-root .lnd-cta-blue span,
@@ -448,7 +450,7 @@ export default function LiveNegotiationDrawer({
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-blue span,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-blue i,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-blue svg {
-          color: #ffffff !important;
+          color: #1d4ed8 !important;
         }
 
         html body #live-negotiation-drawer-root button.lnd-cta-amber,
@@ -457,11 +459,11 @@ export default function LiveNegotiationDrawer({
         html body.theme-light #live-negotiation-drawer-root .lnd-cta-amber,
         [data-theme="light"] #live-negotiation-drawer-root button.lnd-cta-amber,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-amber {
-          background: #d97706 !important;
-          background-color: #d97706 !important;
+          background: #fffbeb !important;
+          background-color: #fffbeb !important;
           background-image: none !important;
-          border-color: #b45309 !important;
-          color: #ffffff !important;
+          border: 2px solid #d97706 !important;
+          color: #b45309 !important;
         }
         html body #live-negotiation-drawer-root button.lnd-cta-amber:hover,
         html body #live-negotiation-drawer-root .lnd-cta-amber:hover,
@@ -469,9 +471,11 @@ export default function LiveNegotiationDrawer({
         html body.theme-light #live-negotiation-drawer-root .lnd-cta-amber:hover,
         [data-theme="light"] #live-negotiation-drawer-root button.lnd-cta-amber:hover,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-amber:hover {
-          background: #b45309 !important;
-          background-color: #b45309 !important;
+          background: #fef3c7 !important;
+          background-color: #fef3c7 !important;
           background-image: none !important;
+          border: 2px solid #b45309 !important;
+          color: #b45309 !important;
         }
         html body #live-negotiation-drawer-root .lnd-cta-amber *,
         html body #live-negotiation-drawer-root .lnd-cta-amber span,
@@ -485,7 +489,7 @@ export default function LiveNegotiationDrawer({
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-amber span,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-amber i,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-amber svg {
-          color: #ffffff !important;
+          color: #b45309 !important;
         }
 
         html body #live-negotiation-drawer-root button.lnd-cta-purple,
@@ -494,11 +498,11 @@ export default function LiveNegotiationDrawer({
         html body.theme-light #live-negotiation-drawer-root .lnd-cta-purple,
         [data-theme="light"] #live-negotiation-drawer-root button.lnd-cta-purple,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-purple {
-          background: #9333ea !important;
-          background-color: #9333ea !important;
+          background: #faf5ff !important;
+          background-color: #faf5ff !important;
           background-image: none !important;
-          border-color: #7e22ce !important;
-          color: #ffffff !important;
+          border: 2px solid #9333ea !important;
+          color: #7e22ce !important;
         }
         html body #live-negotiation-drawer-root button.lnd-cta-purple:hover,
         html body #live-negotiation-drawer-root .lnd-cta-purple:hover,
@@ -506,9 +510,11 @@ export default function LiveNegotiationDrawer({
         html body.theme-light #live-negotiation-drawer-root .lnd-cta-purple:hover,
         [data-theme="light"] #live-negotiation-drawer-root button.lnd-cta-purple:hover,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-purple:hover {
-          background: #7e22ce !important;
-          background-color: #7e22ce !important;
+          background: #f3e8ff !important;
+          background-color: #f3e8ff !important;
           background-image: none !important;
+          border: 2px solid #7e22ce !important;
+          color: #7e22ce !important;
         }
         html body #live-negotiation-drawer-root .lnd-cta-purple *,
         html body #live-negotiation-drawer-root .lnd-cta-purple span,
@@ -522,7 +528,7 @@ export default function LiveNegotiationDrawer({
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-purple span,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-purple i,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-purple svg {
-          color: #ffffff !important;
+          color: #7e22ce !important;
         }
 
         html body #live-negotiation-drawer-root button.lnd-cta-emerald,
@@ -531,11 +537,11 @@ export default function LiveNegotiationDrawer({
         html body.theme-light #live-negotiation-drawer-root .lnd-cta-emerald,
         [data-theme="light"] #live-negotiation-drawer-root button.lnd-cta-emerald,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-emerald {
-          background: #059669 !important;
-          background-color: #059669 !important;
+          background: #ecfdf5 !important;
+          background-color: #ecfdf5 !important;
           background-image: none !important;
-          border-color: #047857 !important;
-          color: #ffffff !important;
+          border: 2px solid #059669 !important;
+          color: #047857 !important;
         }
         html body #live-negotiation-drawer-root button.lnd-cta-emerald:hover,
         html body #live-negotiation-drawer-root .lnd-cta-emerald:hover,
@@ -543,9 +549,11 @@ export default function LiveNegotiationDrawer({
         html body.theme-light #live-negotiation-drawer-root .lnd-cta-emerald:hover,
         [data-theme="light"] #live-negotiation-drawer-root button.lnd-cta-emerald:hover,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-emerald:hover {
-          background: #047857 !important;
-          background-color: #047857 !important;
+          background: #d1fae5 !important;
+          background-color: #d1fae5 !important;
           background-image: none !important;
+          border: 2px solid #047857 !important;
+          color: #047857 !important;
         }
         html body #live-negotiation-drawer-root .lnd-cta-emerald *,
         html body #live-negotiation-drawer-root .lnd-cta-emerald span,
@@ -559,7 +567,7 @@ export default function LiveNegotiationDrawer({
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-emerald span,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-emerald i,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-emerald svg {
-          color: #ffffff !important;
+          color: #047857 !important;
         }
 
         html body #live-negotiation-drawer-root button.lnd-cta-rose,
@@ -568,11 +576,11 @@ export default function LiveNegotiationDrawer({
         html body.theme-light #live-negotiation-drawer-root .lnd-cta-rose,
         [data-theme="light"] #live-negotiation-drawer-root button.lnd-cta-rose,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-rose {
-          background: #e11d48 !important;
-          background-color: #e11d48 !important;
+          background: #fff1f2 !important;
+          background-color: #fff1f2 !important;
           background-image: none !important;
-          border-color: #be123c !important;
-          color: #ffffff !important;
+          border: 2px solid #e11d48 !important;
+          color: #be123c !important;
         }
         html body #live-negotiation-drawer-root button.lnd-cta-rose:hover,
         html body #live-negotiation-drawer-root .lnd-cta-rose:hover,
@@ -580,9 +588,11 @@ export default function LiveNegotiationDrawer({
         html body.theme-light #live-negotiation-drawer-root .lnd-cta-rose:hover,
         [data-theme="light"] #live-negotiation-drawer-root button.lnd-cta-rose:hover,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-rose:hover {
-          background: #be123c !important;
-          background-color: #be123c !important;
+          background: #ffe4e6 !important;
+          background-color: #ffe4e6 !important;
           background-image: none !important;
+          border: 2px solid #be123c !important;
+          color: #be123c !important;
         }
         html body #live-negotiation-drawer-root .lnd-cta-rose *,
         html body #live-negotiation-drawer-root .lnd-cta-rose span,
@@ -596,7 +606,7 @@ export default function LiveNegotiationDrawer({
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-rose span,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-rose i,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-rose svg {
-          color: #ffffff !important;
+          color: #be123c !important;
         }
 
         html body #live-negotiation-drawer-root button.lnd-cta-slate,
@@ -605,11 +615,11 @@ export default function LiveNegotiationDrawer({
         html body.theme-light #live-negotiation-drawer-root .lnd-cta-slate,
         [data-theme="light"] #live-negotiation-drawer-root button.lnd-cta-slate,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-slate {
-          background: #475569 !important;
-          background-color: #475569 !important;
+          background: #f1f5f9 !important;
+          background-color: #f1f5f9 !important;
           background-image: none !important;
-          border-color: #334155 !important;
-          color: #ffffff !important;
+          border: 2px solid #334155 !important;
+          color: #0f172a !important;
         }
         html body #live-negotiation-drawer-root button.lnd-cta-slate:hover,
         html body #live-negotiation-drawer-root .lnd-cta-slate:hover,
@@ -617,9 +627,11 @@ export default function LiveNegotiationDrawer({
         html body.theme-light #live-negotiation-drawer-root .lnd-cta-slate:hover,
         [data-theme="light"] #live-negotiation-drawer-root button.lnd-cta-slate:hover,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-slate:hover {
-          background: #334155 !important;
-          background-color: #334155 !important;
+          background: #e2e8f0 !important;
+          background-color: #e2e8f0 !important;
           background-image: none !important;
+          border: 2px solid #0f172a !important;
+          color: #0f172a !important;
         }
         html body #live-negotiation-drawer-root .lnd-cta-slate *,
         html body #live-negotiation-drawer-root .lnd-cta-slate span,
@@ -633,7 +645,7 @@ export default function LiveNegotiationDrawer({
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-slate span,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-slate i,
         [data-theme="light"] #live-negotiation-drawer-root .lnd-cta-slate svg {
-          color: #ffffff !important;
+          color: #0f172a !important;
         }
       `}</style>
       <div
